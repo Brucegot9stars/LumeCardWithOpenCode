@@ -21,6 +21,8 @@ import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import com.lumecard.app.diagnostics.RuntimeLog
+import com.lumecard.app.diagnostics.SyncStageException
 import com.lumecard.app.i18n.I18nManager
 import com.lumecard.app.i18n.AppLocale
 import com.lumecard.app.platform.CardImageLoader
@@ -43,6 +45,7 @@ import com.lumecard.app.platform.platformWriteFileText
 import com.lumecard.app.platform.platformDeleteFile
 import com.lumecard.app.platform.scanMediaDirectoryRaw
 import com.lumecard.app.ui.components.ContextHelpButton
+import com.lumecard.app.ui.components.ErrorDialog
 import com.lumecard.app.ui.components.LumeCardTopBar
 import com.lumecard.app.ui.theme.LumeCardTheme
 import com.lumecard.shared.data.BackupRestoreService
@@ -72,6 +75,7 @@ import com.lumecard.shared.repository.LearningPlanRepository
 import com.lumecard.shared.repository.ReviewLogRepository
 import com.lumecard.shared.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,6 +125,8 @@ class WebDavConfigScreen : Screen {
         var isTesting by remember { mutableStateOf(false) }
         var isSyncing by remember { mutableStateOf(false) }
         var syncStatus by remember { mutableStateOf("") }
+        var syncFailure by remember { mutableStateOf<String?>(null) }
+        var showSyncFailure by remember { mutableStateOf(false) }
         var deleteConfirmId by remember { mutableStateOf<String?>(null) }
         var showForceUploadConfirm by remember { mutableStateOf(false) }
         var showForceDownloadConfirm by remember { mutableStateOf(false) }
@@ -140,6 +146,13 @@ class WebDavConfigScreen : Screen {
         var maxCloudBackups by remember { mutableIntStateOf(7) }
         var maxLocalBackups by remember { mutableIntStateOf(7) }
         var defaultConfig by remember { mutableStateOf<WebDavConfig?>(null) }
+
+        suspend fun reportSyncFailure(operation: String, error: Exception) {
+            if (error is CancellationException) throw error
+            syncFailure = withContext(Dispatchers.IO) { RuntimeLog.failure(operation, error) }
+            syncStatus = strings.settingsSyncFailureDetails
+            showSyncFailure = true
+        }
 
         val providerPresets = WebDavProviders.all.map { provider ->
             Triple(provider.name, provider.url, provider.id)
@@ -763,6 +776,9 @@ class WebDavConfigScreen : Screen {
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    if (syncFailure != null) {
+                        TextButton(onClick = { showSyncFailure = true }) { Text(strings.settingsSyncFailureDetails) }
+                    }
 
                     // 数据（学习数据）
                     Text(
@@ -933,8 +949,7 @@ class WebDavConfigScreen : Screen {
                     if (legacyState) snackbarHostState.showSnackbar(strings.syncLegacyStateWarning)
                     reloadConfigs()
                 } catch (e: Exception) {
-                    syncStatus = strings.settingsSyncError(e.message ?: strings.errorUnknown)
-                    snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: strings.errorUnknown))
+                    reportSyncFailure("WebDAV restore local backup", e)
                 } finally {
                     isSyncing = false
                 }
@@ -1174,8 +1189,7 @@ class WebDavConfigScreen : Screen {
                                     if (legacyState) snackbarHostState.showSnackbar(strings.syncLegacyStateWarning)
                                     reloadConfigs()
                                 } catch (e: Exception) {
-                                    syncStatus = strings.settingsSyncError(e.message ?: strings.errorUnknown)
-                                    snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: strings.errorUnknown))
+                                    reportSyncFailure("WebDAV restore cloud backup", e)
                                 } finally {
                                     isSyncing = false
                                 }
@@ -1218,8 +1232,7 @@ class WebDavConfigScreen : Screen {
                                 snackbarHostState.showSnackbar(msg)
                                 reloadConfigs()
                             } catch (e: Exception) {
-                                syncStatus = strings.settingsSyncError(e.message ?: "Unknown")
-                                snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: "Unknown"))
+                                reportSyncFailure("WebDAV force upload (learning data)", e)
                             } finally {
                                 isSyncing = false
                             }
@@ -1258,8 +1271,7 @@ class WebDavConfigScreen : Screen {
                                 snackbarHostState.showSnackbar(msg)
                                 reloadConfigs()
                             } catch (e: Exception) {
-                                syncStatus = strings.settingsSyncError(e.message ?: "Unknown")
-                                snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: "Unknown"))
+                                reportSyncFailure("WebDAV force download (learning data)", e)
                             } finally {
                                 isSyncing = false
                             }
@@ -1295,8 +1307,7 @@ class WebDavConfigScreen : Screen {
                                 syncStatus = msg
                                 snackbarHostState.showSnackbar(msg)
                             } catch (e: Exception) {
-                                syncStatus = strings.settingsSyncError(e.message ?: "Unknown")
-                                snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: "Unknown"))
+                                reportSyncFailure("WebDAV force upload (settings)", e)
                             } finally {
                                 isSyncing = false
                             }
@@ -1332,8 +1343,7 @@ class WebDavConfigScreen : Screen {
                                 syncStatus = msg
                                 snackbarHostState.showSnackbar(msg)
                             } catch (e: Exception) {
-                                syncStatus = strings.settingsSyncError(e.message ?: "Unknown")
-                                snackbarHostState.showSnackbar(strings.settingsSyncError(e.message ?: "Unknown"))
+                                reportSyncFailure("WebDAV force download (settings)", e)
                             } finally {
                                 isSyncing = false
                             }
@@ -1346,6 +1356,26 @@ class WebDavConfigScreen : Screen {
             )
         }
 
+        if (showSyncFailure) {
+            ErrorDialog(
+                error = syncFailure,
+                title = strings.settingsSyncFailureDetails,
+                description = strings.settingsCloudSync,
+                onDismiss = { showSyncFailure = false },
+            )
+        }
+    }
+}
+
+private inline fun <T> syncStage(stage: String, action: () -> T): T {
+    RuntimeLog.info("WebDAV $stage started")
+    try {
+        return action().also { RuntimeLog.info("WebDAV $stage completed") }
+    } catch (e: CancellationException) {
+        RuntimeLog.info("WebDAV $stage cancelled")
+        throw e
+    } catch (e: Exception) {
+        throw SyncStageException(stage, e)
     }
 }
 
@@ -1365,11 +1395,13 @@ private suspend fun forceUpload(
     maxBackupCount: Int = 7,
 ): Pair<Int, String?> {
     // Backup remote data before uploading (preserve cloud state)
-    val backupFile = archiveRemoteDataLocally(syncManager, config, direction = "上行")
+    val backupFile = syncStage("data.upload.backupRemote") {
+        archiveRemoteDataLocally(syncManager, config, direction = "上行")
+    }
     val backupName = backupFile?.let { readBackupDisplayName(it) }
     pruneOldBackups("上行", maxBackupCount)
 
-    val snapshot = backupRestoreService.snapshot()
+    val snapshot = syncStage("data.upload.snapshot") { backupRestoreService.snapshot() }
     val allKbs = snapshot.knowledgeBases
     val allDecks = snapshot.decks
     val allCards = snapshot.cards
@@ -1377,8 +1409,8 @@ private suspend fun forceUpload(
     val allPlans = snapshot.learningPlans
     val json = exportManager.encodeBackup(snapshot)
     // Referenced media must be available before publishing data.json.
-    syncMedia(config, syncManager, mediaManager)
-    syncManager.uploadData(config, json).getOrThrow()
+    syncStage("data.upload.media") { syncMedia(config, syncManager, mediaManager) }
+    syncStage("data.upload.publish") { syncManager.uploadData(config, json).getOrThrow() }
 
     val now = Clock.System.now()
     kbRepository.markSynced(allKbs.map { it.id }, now)
@@ -1399,16 +1431,20 @@ private suspend fun forceDownload(
     maxBackupCount: Int = 7,
 ): Triple<Int, String?, Boolean> {
     // Local backup before downloading (backup stays on local disk)
-    val backupFile = archiveDataLocally(exportManager, backupRestoreService, direction = "下行")
+    val backupFile = syncStage("data.download.backupLocal") {
+        archiveDataLocally(exportManager, backupRestoreService, direction = "下行")
+    }
     val backupName = backupFile?.let { readBackupDisplayName(it) }
     pruneOldBackups("下行", maxBackupCount)
 
-    val remoteJson = syncManager.downloadData(config).getOrThrow()
-    val remote = exportManager.importBackup(remoteJson) ?: throw Exception("Invalid or unsupported full backup")
+    val remote = syncStage("data.download.readBackup") {
+        val remoteJson = syncManager.downloadData(config).getOrThrow()
+        checkNotNull(exportManager.importBackup(remoteJson)) { "Invalid or unsupported full backup" }
+    }
     val legacyState = remote.cards.isNotEmpty() && remote.algorithmStates == null
-    backupRestoreService.replace(remote, syncedAt = Clock.System.now())
+    syncStage("data.download.restore") { backupRestoreService.replace(remote, syncedAt = Clock.System.now()) }
 
-    syncMedia(config, syncManager, mediaManager, downloadOnly = true)
+    syncStage("data.download.media") { syncMedia(config, syncManager, mediaManager, downloadOnly = true) }
     return Triple(remote.decks.count { it.deletedAt == null }, backupName, legacyState)
 }
 
@@ -1491,14 +1527,16 @@ private suspend fun syncFonts(
                         val data = syncManager.downloadFont(config, entry.fileName).getOrNull()
                         if (data != null) platformWriteFileBytes(platformJoinPath(fontDir, entry.fileName), data)
                     } catch (e: Exception) {
-                        println("[LumeCard] font download failed: ${entry.fileName} - ${e.message}")
+                        if (e is CancellationException) throw e
+                        RuntimeLog.failure("WebDAV font download", e)
                     }
                 } else if (localHas && !remoteHas) {
                     try {
                         val data = platformReadFileBytes(platformJoinPath(fontDir, entry.fileName)) ?: byteArrayOf()
-                        syncManager.uploadFont(config, entry.fileName, data)
+                        syncManager.uploadFont(config, entry.fileName, data).getOrThrow()
                     } catch (e: Exception) {
-                        println("[LumeCard] font upload failed: ${entry.fileName} - ${e.message}")
+                        if (e is CancellationException) throw e
+                        RuntimeLog.failure("WebDAV font upload", e)
                     }
                 }
             }
@@ -1521,19 +1559,21 @@ private suspend fun syncFonts(
                         ))
                     }
                 } catch (e: Exception) {
-                    println("[LumeCard] font download (orphan) failed: $name - ${e.message}")
+                    if (e is CancellationException) throw e
+                    RuntimeLog.failure("WebDAV unlisted font download", e)
                 }
             }
         }
 
         // 7. Write merged manifest to both sides
         writeLocalFontManifest(fontDir, mergedMutable)
-        syncManager.uploadFontManifestEntries(config, mergedMutable)
+        syncManager.uploadFontManifestEntries(config, mergedMutable).getOrThrow()
 
         // 7. Reload font registry
         com.lumecard.app.font.FontRegistry.rebuildFromStorageDir(settingsRepository)
     } catch (e: Exception) {
-        println("[LumeCard] font sync error: ${e.message}")
+        if (e is CancellationException) throw e
+        RuntimeLog.failure("WebDAV font synchronization", e)
     }
 }
 
@@ -1622,14 +1662,18 @@ private suspend fun forceUploadConfig(
     maxBackupCount: Int = 7,
 ): String? {
     // Preserve the cloud config before overwriting it, just like data uploads.
-    val backupFile = archiveRemoteDataLocally(syncManager, config, direction = "上行", backupConfig = true)
+    val backupFile = syncStage("settings.upload.backupRemote") {
+        archiveRemoteDataLocally(syncManager, config, direction = "上行", backupConfig = true)
+    }
     val backupName = backupFile?.let { readBackupDisplayName(it) }
     pruneOldBackups("上行", maxBackupCount)
 
-    val encryptor = SensitiveDataEncryptor(config.password)
-    val settings = encryptor.encryptSettings(settingsRepository.getAll())
-    val configJson = exportManager.exportConfig(settings)
-    syncManager.uploadConfig(config, configJson).getOrThrow()
+    syncStage("settings.upload.publish") {
+        val encryptor = SensitiveDataEncryptor(config.password)
+        val settings = encryptor.encryptSettings(settingsRepository.getAll())
+        val configJson = exportManager.exportConfig(settings)
+        syncManager.uploadConfig(config, configJson).getOrThrow()
+    }
 
     // 字体归配置：上传本地字体（覆盖远端）
     syncFonts(config, syncManager, settingsRepository, forcePush = true)
@@ -1645,13 +1689,16 @@ private suspend fun forceDownloadConfig(
     maxBackupCount: Int = 7,
 ): String? {
     // Local backup before downloading config
-    val backupFile = archiveConfigLocally(exportManager, syncManager, settingsRepository, config, direction = "下行")
+    val backupFile = syncStage("settings.download.backupLocal") {
+        archiveConfigLocally(exportManager, syncManager, settingsRepository, config, direction = "下行")
+    }
     val backupName = backupFile?.let { readBackupDisplayName(it) }
     pruneOldBackups("下行", maxBackupCount)
 
-    val remoteSettings = downloadRemoteSettings(config, syncManager)
-        ?: throw Exception("No remote config found")
-    backupRestoreService.replaceSettings(remoteSettings)
+    syncStage("settings.download.restore") {
+        val remoteSettings = checkNotNull(downloadRemoteSettings(config, syncManager)) { "No remote config found" }
+        backupRestoreService.replaceSettings(remoteSettings)
+    }
 
     // 字体归配置：下载远端字体到本地
     syncFonts(config, syncManager, settingsRepository, forcePush = false)

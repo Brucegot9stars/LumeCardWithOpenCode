@@ -46,6 +46,8 @@ import com.lumecard.app.ui.screens.settings.quote.QuoteSettingsScreen
 import com.lumecard.app.ui.screens.stats.StatsScreen
 import com.lumecard.shared.settings.SettingsSearchResult
 import com.lumecard.app.ui.components.UpdateCheckDialog
+import com.lumecard.app.ui.components.ErrorDialog
+import com.lumecard.app.diagnostics.RuntimeLog
 import com.lumecard.app.i18n.I18nManager
 import com.lumecard.app.ui.theme.LumeCardTheme
 import kotlinx.coroutines.CancellationException
@@ -116,6 +118,7 @@ class SettingsScreen(
         var showGoalDialog by remember { mutableStateOf(false) }
         var goalInput by remember { mutableStateOf("") }
         var showUpdateDialog by remember { mutableStateOf(false) }
+        var runtimeLogText by remember { mutableStateOf<String?>(null) }
         var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
         var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
         var currentDestPath by remember { mutableStateOf<String?>(null) }
@@ -1269,6 +1272,16 @@ class SettingsScreen(
                         )
                         HorizontalDivider()
                         ListItem(
+                            headlineContent = { Text(strings.settingsRuntimeLogs) },
+                            modifier = Modifier.clickable {
+                                scope.launch {
+                                    runtimeLogText = withContext(Dispatchers.IO) { RuntimeLog.recent() }
+                                        .ifBlank { strings.settingsRuntimeLogsEmpty }
+                                }
+                            },
+                        )
+                        HorizontalDivider()
+                        ListItem(
                             headlineContent = { Text(strings.settingsLicense) },
                             trailingContent = { Text(strings.settingsOpenSource, style = MaterialTheme.typography.bodyMedium) },
                         )
@@ -1299,6 +1312,13 @@ class SettingsScreen(
                 )
             }
         }
+
+        ErrorDialog(
+            error = runtimeLogText,
+            title = strings.settingsRuntimeLogs,
+            description = "",
+            onDismiss = { runtimeLogText = null },
+        )
 
         if (showUpdateDialog) {
             UpdateCheckDialog(
@@ -1346,6 +1366,7 @@ class SettingsScreen(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                RuntimeLog.failure("Application update", e)
                                 println("[LumeCard] Update error: ${e::class.simpleName} ${e.message}")
                                 e.printStackTrace()
                                 updateState = UpdateState.Error("更新失败：${e::class.simpleName}: ${e.message ?: "未知错误"}")

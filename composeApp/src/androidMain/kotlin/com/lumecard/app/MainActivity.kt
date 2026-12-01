@@ -6,37 +6,48 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.lumecard.app.di.appModule
+import com.lumecard.app.diagnostics.RuntimeLog
 import com.lumecard.app.platform.FilePickerState
+import com.lumecard.app.platform.getAppVersion
 import com.lumecard.shared.database.AndroidContextHolder
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        val crashHandlerInstalled = AtomicBoolean()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AndroidContextHolder.context = applicationContext
         FilePickerState.activity = this
         FilePickerState.launcher = FilePickerState.createLauncher(this)
 
-        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val stackTrace = throwable.stackTraceToString()
-            val msg = "[UncaughtException] ${throwable.message}\n$stackTrace"
-            Log.e("LumeCard", "CRASH", throwable)
-            try {
-                CrashLogHolder.lastCrashLog = msg
-                val prefs = getSharedPreferences("lumecard_crash", MODE_PRIVATE)
-                prefs.edit().putString("last_crash", msg).commit()
-                // Also write to file as backup
+        val appContext = applicationContext
+        if (crashHandlerInstalled.compareAndSet(false, true)) {
+            RuntimeLog.info("LumeCard ${getAppVersion()} started on Android")
+            val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                RuntimeLog.failure("Uncaught Android exception", throwable)
+                val stackTrace = throwable.stackTraceToString()
+                val msg = "[UncaughtException] ${throwable.message}\n$stackTrace"
+                Log.e("LumeCard", "CRASH", throwable)
                 try {
-                    val file = java.io.File(filesDir, "lumecard_crash.txt")
-                    file.writeText(msg)
-                } catch (_: Exception) {}
-            } catch (e: Exception) {
-                Log.e("LumeCard", "Failed to save crash log", e)
+                    CrashLogHolder.lastCrashLog = msg
+                    val prefs = appContext.getSharedPreferences("lumecard_crash", MODE_PRIVATE)
+                    prefs.edit().putString("last_crash", msg).commit()
+                    // Keep the startup crash dialog working alongside the rotating log.
+                    try {
+                        java.io.File(appContext.filesDir, "lumecard_crash.txt").writeText(msg)
+                    } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    Log.e("LumeCard", "Failed to save crash log", e)
+                }
+                defaultHandler?.uncaughtException(thread, throwable)
             }
-            defaultHandler?.uncaughtException(thread, throwable)
         }
 
         // Read crash log from file or prefs

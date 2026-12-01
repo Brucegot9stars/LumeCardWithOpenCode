@@ -7,6 +7,8 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.unit.dp
 import com.lumecard.app.di.appModule
+import com.lumecard.app.diagnostics.RuntimeLog
+import com.lumecard.app.platform.getAppVersion
 import org.jetbrains.skia.Image
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
@@ -14,11 +16,22 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import javax.swing.JOptionPane
 
-fun main() = application {
+fun main() {
+    RuntimeLog.info("LumeCard ${getAppVersion()} started on Desktop")
+    val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        RuntimeLog.failure("Uncaught Desktop exception", error)
+        defaultHandler?.uncaughtException(thread, error)
+    }
+    launchDesktop()
+}
+
+private fun launchDesktop() = application {
     if (GlobalContext.getOrNull() == null) {
         try {
             startKoin { modules(appModule) }
         } catch (e: Exception) {
+            RuntimeLog.failure("Desktop initialization", e)
             val sw = StringWriter()
             e.printStackTrace(PrintWriter(sw))
             val fullTrace = sw.toString()

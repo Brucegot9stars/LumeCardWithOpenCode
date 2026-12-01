@@ -11,6 +11,9 @@ import kotlinx.serialization.json.Json
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+class BackupFieldException(val field: String, cause: Throwable) :
+    IllegalArgumentException("Invalid stored backup field: $field", cause)
+
 /** Synchronous database work; callers run it on their platform's IO dispatcher. */
 class BackupRestoreService(private val database: LumeCardDatabase) {
     private val queries get() = database.lumeCardDatabaseQueries
@@ -44,8 +47,9 @@ class BackupRestoreService(private val database: LumeCardDatabase) {
                 ExportCard(
                     id = it.id, deckId = it.deck_id, type = it.type, title = it.title.orEmpty(),
                     front = it.front, back = it.back, explanation = it.explanation.orEmpty(),
-                    tags = json.decodeFromString(it.tags ?: "[]"),
-                    media = json.decodeFromString(it.media ?: "[]"), metadata = json.decodeFromString(it.metadata ?: "{}"),
+                    tags = snapshotField("Card.tags") { decodeStringList(it.tags) },
+                    media = snapshotField("Card.media") { decodeOptional(it.media, "[]") },
+                    metadata = snapshotField("Card.metadata") { decodeOptional(it.metadata, "{}") },
                     createdAt = it.created_at, updatedAt = it.updated_at, lastReviewedAt = it.last_reviewed_at,
                     nextReviewAt = it.next_review_at, version = it.version, deletedAt = it.deleted_at, syncedAt = it.synced_at,
                 )
@@ -58,8 +62,10 @@ class BackupRestoreService(private val database: LumeCardDatabase) {
             learningPlans = queries.selectBackupLearningPlans().executeAsList().map {
                 ExportLearningPlan(
                     id = it.id, name = it.name, description = it.description, status = it.status,
-                    isDefault = it.is_default == 1L, knowledgeBaseIds = json.decodeFromString(it.knowledge_base_ids ?: "[]"),
-                    deckIds = json.decodeFromString(it.deck_ids ?: "[]"), cardIds = json.decodeFromString(it.card_ids ?: "[]"),
+                    isDefault = it.is_default == 1L,
+                    knowledgeBaseIds = snapshotField("LearningPlan.knowledge_base_ids") { decodeStringList(it.knowledge_base_ids) },
+                    deckIds = snapshotField("LearningPlan.deck_ids") { decodeStringList(it.deck_ids) },
+                    cardIds = snapshotField("LearningPlan.card_ids") { decodeStringList(it.card_ids) },
                     totalCards = it.total_cards.exportInt(), completedCards = it.completed_cards.exportInt(),
                     createdAt = it.created_at, updatedAt = it.updated_at, version = it.version,
                     deletedAt = it.deleted_at, syncedAt = it.synced_at,
@@ -72,10 +78,30 @@ class BackupRestoreService(private val database: LumeCardDatabase) {
             },
             splashQuotes = ExportSplashQuotes(
                 version = settings[SplashQuoteManager.KEY_QUOTES_VERSION]?.toLongOrNull() ?: 0L,
-                userQuotes = json.decodeFromString(settings[SplashQuoteManager.KEY_USER_QUOTES] ?: "[]"),
+                userQuotes = snapshotField(SplashQuoteManager.KEY_USER_QUOTES) {
+                    json.decodeStoredSplashQuotes(settings[SplashQuoteManager.KEY_USER_QUOTES])
+                },
                 hiddenDefaultIndices = settings[SplashQuoteManager.KEY_HIDDEN_DEFAULTS].orEmpty(),
             ),
         )
+    }
+
+    private fun decodeStringList(raw: String?): List<String> {
+        val content = raw?.trimStart()
+        if (content != null && content.isNotBlank() && content.trimEnd() != "null" && content.first() !in "[{\"") {
+            // Match the legacy comma-separated values accepted by the ordinary repository.
+            return raw.split(',').filter { it.isNotBlank() }
+        }
+        return decodeOptional(raw, "[]")
+    }
+
+    private inline fun <reified T> decodeOptional(raw: String?, empty: String): T =
+        json.decodeFromString(raw?.takeUnless { it.isBlank() || it.trim() == "null" } ?: empty)
+
+    private inline fun <T> snapshotField(field: String, decode: () -> T): T = try {
+        decode()
+    } catch (e: IllegalArgumentException) {
+        throw BackupFieldException(field, e)
     }
 
     /** Validate before deleting, then replace all business data in one transaction. */
@@ -154,7 +180,7 @@ class BackupRestoreService(private val database: LumeCardDatabase) {
             val currentVersion = queries.selectSetting(SplashQuoteManager.KEY_QUOTES_VERSION)
                 .executeAsOneOrNull()?.setting_value?.toLongOrNull() ?: 0L
             if (quotes.version > currentVersion) {
-                queries.insertSetting(SplashQuoteManager.KEY_USER_QUOTES, json.encodeToString(quotes.userQuotes))
+                queries.insertSetting(SplashQuoteManager.KEY_USER_QUOTES, json.encodeToString(SplashQuotesCollection(quotes.userQuotes)))
                 queries.insertSetting(SplashQuoteManager.KEY_HIDDEN_DEFAULTS, quotes.hiddenDefaultIndices)
                 queries.insertSetting(SplashQuoteManager.KEY_QUOTES_VERSION, quotes.version.toString())
             }

@@ -232,7 +232,7 @@ class SplashQuoteManager(
     private suspend fun loadUserQuotes(): List<SplashQuoteData> {
         val raw = settingsRepository.get(KEY_USER_QUOTES) ?: return emptyList()
         return try {
-            json.decodeFromString<SplashQuotesCollection>(raw).quotes
+            json.decodeStoredSplashQuotes(raw)
         } catch (_: Exception) {
             emptyList()
         }
@@ -258,4 +258,11 @@ class SplashQuoteManager(
         val (quote, _) = getQuoteForDisplay(settings.strategy, settings.sequenceIndex, quotes)
         return quote
     }
+}
+
+/** Older backup restores stored a bare array; the quote editor stores a collection object. */
+internal fun Json.decodeStoredSplashQuotes(raw: String?): List<SplashQuoteData> {
+    val content = raw?.trim()?.takeUnless { it.isEmpty() || it == "null" } ?: return emptyList()
+    return if (content.startsWith('[')) decodeFromString(content)
+    else decodeFromString<SplashQuotesCollection>(content).quotes
 }

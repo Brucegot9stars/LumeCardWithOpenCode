@@ -26,6 +26,9 @@ interface I18nStrings {
     val errorTitle: String
     val errorDesc: String
     val errorUnknown: String
+    val settingsRuntimeLogs: String
+    val settingsRuntimeLogsEmpty: String
+    val settingsSyncFailureDetails: String
     val crashAppError: String
     val crashAppErrorDesc: String
     val crashCompositionError: String

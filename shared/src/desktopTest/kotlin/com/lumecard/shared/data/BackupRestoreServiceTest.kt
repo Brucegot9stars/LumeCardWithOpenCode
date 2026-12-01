@@ -58,6 +58,37 @@ class BackupRestoreServiceTest {
     }
 
     @Test
+    fun snapshotReadsEditorQuotesAndLegacyValuesAndRestoresTheEditorFormat() = withDatabase { driver, database, service ->
+        service.replace(backup())
+        val quotes = listOf(SplashQuoteData("留下自定义语录", "作者"))
+        val collection = Json.encodeToString(SplashQuotesCollection(quotes))
+        val queries = database.lumeCardDatabaseQueries
+        driver.execute(null, "UPDATE Card SET tags = 'first,second', media = '' WHERE id = 'card'", 0, null)
+        driver.execute(null, "UPDATE LearningPlan SET card_ids = 'card' WHERE id = 'plan'", 0, null)
+
+        for (stored in listOf(collection, Json.encodeToString(quotes))) {
+            queries.insertSetting(SplashQuoteManager.KEY_USER_QUOTES, stored)
+            val snapshot = service.snapshot()
+            assertEquals(quotes, snapshot.splashQuotes?.userQuotes)
+            assertEquals(listOf("first", "second"), snapshot.cards.single().tags)
+            assertTrue(snapshot.cards.single().media.isEmpty())
+            assertEquals(listOf("card"), snapshot.learningPlans.single().cardIds)
+            val restoredQuotes = requireNotNull(snapshot.splashQuotes)
+            service.replace(snapshot.copy(splashQuotes = restoredQuotes.copy(version = restoredQuotes.version + 1)))
+            assertEquals(collection, queries.selectSetting(SplashQuoteManager.KEY_USER_QUOTES).executeAsOne().setting_value)
+        }
+    }
+
+    @Test
+    fun snapshotIdentifiesMalformedStructuredFields() = withDatabase { driver, _, service ->
+        service.replace(backup())
+        driver.execute(null, "UPDATE Card SET media = '{}' WHERE id = 'card'", 0, null)
+        val error = assertFailsWith<BackupFieldException> { service.snapshot() }
+        assertEquals("Card.media", error.field)
+        assertNotNull(error.cause)
+    }
+
+    @Test
     fun childBeforeParentRestoresWithForeignKeysEnabled() = withDatabase { driver, _, service ->
         val parent = backup().decks.single()
         val child = parent.copy(id = "child", parentId = parent.id)

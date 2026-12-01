@@ -42,7 +42,7 @@ class SyncManager(
         val s = r.status.value
         // HTTP 405 = Method Not Allowed = directory already exists → success
         if (s != 405 && (s < 200 || s > 299)) {
-            throw SyncException("MKCOL $dir failed: $s")
+            throw SyncException("MKCOL $dir failed: $s", s)
         }
     }
 
@@ -56,7 +56,7 @@ class SyncManager(
                 setBody(json)
             }
             if (response.status.isSuccess()) Result.success(Unit)
-            else Result.failure(SyncException("Upload data failed: ${response.status}"))
+            else Result.failure(SyncException("Upload data failed: ${response.status}", response.status.value))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -87,7 +87,7 @@ class SyncManager(
                 setBody(json)
             }
             if (response.status.isSuccess()) Result.success(Unit)
-            else Result.failure(SyncException("Upload config failed: ${response.status}"))
+            else Result.failure(SyncException("Upload config failed: ${response.status}", response.status.value))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -131,7 +131,7 @@ class SyncManager(
                 setBody(manifestJson)
             }
             if (response.status.isSuccess()) Result.success(Unit)
-            else Result.failure(SyncException("Upload manifest failed: ${response.status}"))
+            else Result.failure(SyncException("Upload manifest failed: ${response.status}", response.status.value))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -167,7 +167,7 @@ class SyncManager(
                 setBody(data)
             }
             if (response.status.isSuccess()) Result.success(Unit)
-            else Result.failure(SyncException("Upload media failed: ${response.status}"))
+            else Result.failure(SyncException("Upload media failed: ${response.status}", response.status.value))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
