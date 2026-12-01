@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.lumecard.shared.data.ai.AiClientAdapter
 import com.lumecard.shared.data.ai.AiFallbackManager
 import com.lumecard.shared.database.LumeCardDatabase
+import com.lumecard.shared.model.CardType
 import com.lumecard.shared.repository.InMemoryCardRepository
 import com.lumecard.shared.repository.InMemoryDeckRepository
 import com.lumecard.shared.repository.InMemoryKnowledgeBaseRepository
@@ -25,7 +26,10 @@ class AiCardExplanationTest {
               {"front":"Why?","back":"+A\nB","type":"MULTIPLE_CHOICE","explanation":"Because {x}."},
               {"front":"Null","back":"A","explanation":null},
               {"front":"Omitted","back":"B"},
-              {"front":"Invalid optional field","back":"C","explanation":["why"]}]}
+              {"front":"Invalid optional field","back":"C","explanation":["why"]},
+              {"front":"A square has three sides.","back":"false","type":"TRUE_FALSE",
+               "explanation":"It has four sides.","mediaTarget":"back",
+               "media":[{"filePath":"https://example.com/square.png"}]}]}
         """.trimIndent()
         var payload = complete
         val http = HttpClient(MockEngine {
@@ -44,16 +48,21 @@ class AiCardExplanationTest {
             )
             val config = AiConfig("test", "Test", "test", "openai_chat", "https://example.test", "key", "model")
             val request = AiCardRequest(config, AiCardMode.SPECIFY_BOTH, knowledgeBaseId = "kb", deckId = "deck",
-                topic = "Test", referenceMaterials = "", cardCount = 4, systemPrompt = "Generate cards")
+                topic = "Test", referenceMaterials = "", cardCount = 5, systemPrompt = "Generate cards")
             for (content in listOf(complete, complete.dropLast(2))) {
                 payload = content
                 val logs = mutableListOf<LogEntry>()
                 val result = generator.generate(request, onLog = { logs += it }).getOrThrow()
                 val saved = result.cardIds.map { assertNotNull(cards.getById(it)) }
-                assertEquals(listOf("Because {x}.", "", "", ""), saved.map { it.explanation })
-                assertEquals("Invalid optional field", saved.last().front)
-                assertEquals("C", saved.last().back)
+                assertEquals(listOf("Because {x}.", "", "", "", "It has four sides."), saved.map { it.explanation })
+                assertEquals("Invalid optional field", saved[3].front)
+                assertEquals("C", saved[3].back)
                 assertEquals("+A\nB", saved.first().back)
+                val judgment = saved.last()
+                assertEquals(CardType.TRUE_FALSE, judgment.type)
+                assertEquals("false", judgment.back)
+                assertEquals("back", judgment.metadata["mediaTarget"])
+                assertEquals("https://example.com/square.png", judgment.media.single().filePath)
                 assertEquals(content != complete, logs.any { it.type == LogEntryType.WARNING })
             }
         } finally {

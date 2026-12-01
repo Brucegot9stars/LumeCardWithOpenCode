@@ -59,12 +59,18 @@ class CreateCardScreen(
         }
 
         var front by remember(editCard) { mutableStateOf(editCard?.front ?: "") }
-        var back by remember(editCard) { mutableStateOf(editCard?.back ?: "") }
+        var back by remember(editCard) {
+            mutableStateOf(editCard?.takeUnless { it.type == CardType.TRUE_FALSE }?.back.orEmpty())
+        }
+        var trueFalseBack by remember(editCard) {
+            mutableStateOf(editCard?.takeIf { it.type == CardType.TRUE_FALSE }?.back.orEmpty())
+        }
         var explanation by remember(editCard) { mutableStateOf(editCard?.explanation ?: "") }
         val savedExplanation = remember(explanation, editCard) {
             explanationForSave(explanation, editCard?.explanation)
         }
         var cardType by remember(editCard) { mutableStateOf(editCard?.type ?: CardType.BASIC) }
+        val activeBack = if (cardType == CardType.TRUE_FALSE) trueFalseBack else back
         var tags by remember(editCard) { mutableStateOf(editCard?.tags?.joinToString(", ") ?: "") }
         var horizontalCenter by remember(editCard) { mutableStateOf(editCard?.metadata?.get("hcenter")?.toBoolean() ?: false) }
         var verticalCenter by remember(editCard) { mutableStateOf(editCard?.metadata?.get("vcenter")?.toBoolean() ?: false) }
@@ -85,7 +91,7 @@ class CreateCardScreen(
                         IconButton(
                             onClick = {
                                 val saveFront = front
-                                val saveBack = back
+                                val saveBack = activeBack
                                 val saveExplanation = explanation
                                 val saveTags = tags.split(",").map { it.trim() }.filter { it.isNotBlank() }
                                 if (isEditing) {
@@ -128,7 +134,7 @@ class CreateCardScreen(
                                     )
                                 }
                             },
-                            enabled = savedExplanation != null && hasRequiredCardContent(cardType, front, back)
+                            enabled = savedExplanation != null && hasRequiredCardContent(cardType, front, activeBack, savedExplanation)
                         ) {
                             Icon(Icons.Default.Check, contentDescription = strings.actionSave)
                         }
@@ -181,8 +187,8 @@ class CreateCardScreen(
                     type = cardType,
                     front = front,
                     onFrontChange = { front = it },
-                    back = back,
-                    onBackChange = { back = it },
+                    back = activeBack,
+                    onBackChange = { if (cardType == CardType.TRUE_FALSE) trueFalseBack = it else back = it },
                     horizontalCenter = horizontalCenter,
                     verticalCenter = verticalCenter,
                     onHorizontalCenterChange = { horizontalCenter = it },
@@ -197,11 +203,13 @@ class CreateCardScreen(
                     value = explanation,
                     onValueChange = { explanation = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
-                    label = { Text(strings.cardExplanation) },
+                    label = { Text(if (cardType == CardType.TRUE_FALSE) strings.cardTrueFalseExplanation else strings.cardExplanation) },
                     isError = savedExplanation == null,
                     supportingText = {
                         val hint = if (savedExplanation == null) {
                             strings.cardExplanationTooLong(ObjectExportBuilder.MAX_TEXT_FIELD)
+                        } else if (cardType == CardType.TRUE_FALSE) {
+                            strings.cardTypeTrueFalseHelp
                         } else {
                             strings.cardExplanationHint
                         }
@@ -226,16 +234,20 @@ class CreateCardScreen(
                     strings = strings,
                 )
 
-                if (front.isNotBlank() || back.isNotBlank()) {
+                if (front.isNotBlank() || activeBack.isNotBlank()) {
                     Text(strings.cardPreview, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(strings.cardQuestionLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             CardPreviewContent(text = front, cardType = cardType, fontSize = fontSize)
-                            if (back.isNotBlank()) {
+                            if (activeBack.isNotBlank()) {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                                 Text(strings.cardAnswerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                CardPreviewContent(text = back, cardType = cardType, fontSize = fontSize)
+                                if (cardType == CardType.TRUE_FALSE) {
+                                    Text(if (activeBack == "true") strings.trueFalseTrue else strings.trueFalseFalse)
+                                } else {
+                                    CardPreviewContent(text = activeBack, cardType = cardType, fontSize = fontSize)
+                                }
                             }
                             CardExplanation(
                                 explanation = savedExplanation.orEmpty(),
@@ -405,6 +417,27 @@ private fun CardTypeInput(
                 placeholder = { Text(strings.cardClozePlaceholder) }
             )
         }
+        CardType.TRUE_FALSE -> {
+            OutlinedTextField(
+                value = front,
+                onValueChange = onFrontChange,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
+                label = { Text(strings.cardTrueFalseStatement) },
+            )
+            Text(strings.cardAnswerLabel, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = back == "true",
+                    onClick = { onBackChange("true") },
+                    label = { Text(strings.trueFalseTrue) },
+                )
+                FilterChip(
+                    selected = back == "false",
+                    onClick = { onBackChange("false") },
+                    label = { Text(strings.trueFalseFalse) },
+                )
+            }
+        }
         CardType.MULTIPLE_CHOICE -> {
             Text(strings.cardChoiceQuestion, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(
@@ -537,7 +570,7 @@ private fun BasicCardFields(
 @Composable
 private fun CardPreviewContent(text: String, cardType: CardType, fontSize: Int = 16) {
     when (cardType) {
-        CardType.BASIC, CardType.REVERSED -> Text(text, modifier = Modifier.fillMaxWidth(), fontSize = fontSize.sp)
+        CardType.BASIC, CardType.REVERSED, CardType.TRUE_FALSE -> Text(text, modifier = Modifier.fillMaxWidth(), fontSize = fontSize.sp)
         else -> MarkdownText(markdown = text, modifier = Modifier.fillMaxWidth())
     }
 }
@@ -547,6 +580,7 @@ private fun cardTypeLabel(type: CardType, strings: I18nStrings): String = when (
     CardType.REVERSED -> strings.cardTypeReversed
     CardType.CLOZE -> strings.cardTypeCloze
     CardType.MULTIPLE_CHOICE -> strings.cardTypeChoice
+    CardType.TRUE_FALSE -> strings.cardTypeTrueFalse
     CardType.MARKDOWN -> strings.cardTypeMarkdown
     CardType.AI_GENERATED -> strings.cardTypeAi
     CardType.RICH_TEXT -> strings.cardTypeRichText
@@ -557,6 +591,7 @@ private fun cardTypeDesc(type: CardType, strings: I18nStrings): String = when (t
     CardType.REVERSED -> strings.cardTypeReversedDesc
     CardType.CLOZE -> strings.cardTypeClozeDesc
     CardType.MULTIPLE_CHOICE -> strings.cardTypeChoiceDesc
+    CardType.TRUE_FALSE -> strings.cardTypeTrueFalseDesc
     CardType.MARKDOWN -> strings.cardTypeMarkdownDesc
     CardType.AI_GENERATED -> strings.cardTypeAiDesc
     CardType.RICH_TEXT -> strings.cardTypeRichTextDesc
@@ -567,6 +602,7 @@ private fun typeHelpText(type: CardType, strings: I18nStrings): String = when (t
     CardType.REVERSED -> strings.cardTypeReversedHelp
     CardType.CLOZE -> strings.cardTypeClozeHelp
     CardType.MULTIPLE_CHOICE -> strings.cardTypeChoiceHelp
+    CardType.TRUE_FALSE -> strings.cardTypeTrueFalseHelp
     CardType.MARKDOWN -> strings.cardTypeMarkdownHelp
     CardType.AI_GENERATED -> strings.cardTypeAiHelp
     CardType.RICH_TEXT -> strings.cardTypeRichTextHelp
@@ -577,6 +613,7 @@ private fun typeExampleText(type: CardType, strings: I18nStrings): String = when
     CardType.REVERSED -> strings.cardTypeReversedExample
     CardType.CLOZE -> strings.cardTypeClozeExample
     CardType.MULTIPLE_CHOICE -> strings.cardTypeChoiceExample
+    CardType.TRUE_FALSE -> strings.cardTypeTrueFalseExample
     CardType.MARKDOWN -> strings.cardTypeMarkdownExample
     CardType.AI_GENERATED -> strings.cardTypeAiExample
     CardType.RICH_TEXT -> strings.cardTypeRichTextExample

@@ -9,6 +9,7 @@ import com.lumecard.app.platform.MEDIA_TARGET_KEY
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
 import com.lumecard.shared.model.Media
+import com.lumecard.shared.model.isValidTrueFalseCard
 import com.lumecard.shared.model.normalizeCardExplanation
 import com.lumecard.shared.data.generateId
 import com.lumecard.shared.data.ObjectExportBuilder
@@ -22,8 +23,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
-internal fun hasRequiredCardContent(type: CardType, front: String, back: String): Boolean =
-    front.isNotBlank() && (type == CardType.CLOZE || back.isNotBlank())
+internal fun hasRequiredCardContent(type: CardType, front: String, back: String, explanation: String = ""): Boolean =
+    if (type == CardType.TRUE_FALSE) isValidTrueFalseCard(front, back, explanation)
+    else front.isNotBlank() && (type == CardType.CLOZE || back.isNotBlank())
 
 /** Preserve existing content verbatim when editing another field on an imported card. */
 internal fun explanationForSave(draft: String, original: String? = null): String? {
@@ -118,8 +120,8 @@ class CardViewModel(
         mediaTarget: String = "both",
         onComplete: (() -> Unit)? = null,
     ) {
-        if (!hasRequiredCardContent(type, front, back)) return
         val savedExplanation = explanationForSave(explanation) ?: return
+        if (!hasRequiredCardContent(type, front, back, savedExplanation)) return
 
         screenModelScope.launch {
             val card = Card(
@@ -162,6 +164,7 @@ class CardViewModel(
         onComplete: (() -> Unit)? = null,
     ) {
         val savedExplanation = explanationForSave(explanation, card.explanation) ?: return
+        if (type == CardType.TRUE_FALSE && !isValidTrueFalseCard(front, back, savedExplanation)) return
         screenModelScope.launch {
             val metadata = card.metadata.toMutableMap().apply {
                 if (horizontalCenter) put("hcenter", "true") else remove("hcenter")

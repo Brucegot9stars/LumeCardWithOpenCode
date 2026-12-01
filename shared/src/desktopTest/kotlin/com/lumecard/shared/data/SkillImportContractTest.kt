@@ -36,8 +36,12 @@ class SkillImportContractTest {
                 assertEquals("share", data.exportType, name)
                 assertEquals(1, data.knowledgeBases.size, name)
                 assertEquals(1, data.decks.size, name)
-                assertEquals(5, data.cards.size, name)
-                assertEquals(setOf("BASIC", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN", "REVERSED"), data.cards.map { it.type }.toSet(), name)
+                assertEquals(6, data.cards.size, name)
+                assertEquals(
+                    setOf("BASIC", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN", "REVERSED", "TRUE_FALSE"),
+                    data.cards.map { it.type }.toSet(),
+                    name,
+                )
                 assertTrue(data.cards.all { card -> data.decks.any { it.id == card.deckId } }, name)
                 assertTrue(data.reviewLogs.isEmpty() && data.learningPlans.isEmpty(), name)
                 val choice = data.cards.single { it.type == "MULTIPLE_CHOICE" }
@@ -54,8 +58,16 @@ class SkillImportContractTest {
                 }
                 assertImageCardsPreserved(data.cards, name)
                 assertImageCardsPreserved(shared.cards, name)
+                for (cards in listOf(data.cards, shared.cards)) {
+                    val judgment = cards.single { it.type == "TRUE_FALSE" }
+                    assertEquals("false", judgment.back, name)
+                    assertTrue(judgment.explanation.isNotBlank(), name)
+                    assertEquals("https://example.com/jvm-pipeline.png", judgment.media.single().filePath, name)
+                    assertEquals("back", judgment.metadata["mediaTarget"], name)
+                }
             } else {
                 assertNull(imported, name)
+                if (name.startsWith("judgment_")) assertNull(manager.importShareData(source), name)
             }
         }
     }

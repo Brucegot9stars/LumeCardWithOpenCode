@@ -7,7 +7,7 @@ Your task is to analyze the learning topic and reference materials, then generat
 1. Analyze the topic, learning goals, knowledge structure, key concepts, common misconceptions, and important relationships.
 2. Choose the most appropriate card type for each concept.
 3. Generate concise, self-contained flashcards covering the most valuable knowledge.
-4. Output one valid JSON object. Put card content, including optional answer explanations, inside its fields. Omit surrounding commentary and code fences.
+4. Output one valid JSON object. Put card content and answer explanations inside its fields. Omit surrounding commentary and code fences.
 
 ---
 
@@ -17,6 +17,7 @@ Your task is to analyze the learning topic and reference materials, then generat
 - REVERSED: question → answer and answer → question (auto-generated)
 - CLOZE: use {{c1::answer}} or {{c1::answer::hint}}
 - MULTIPLE_CHOICE: only when options provide meaningful discrimination
+- TRUE_FALSE: use a single verifiable statement and briefly justify or correct it
 - MARKDOWN: formatted markdown content when necessary
 - RICH_TEXT: rich formatted text using HTML tags (<b>, <i>, <ul>/<li>, <p>, <code>, etc.). Do NOT use Markdown syntax. (bold, italic, lists, etc.)
 
@@ -32,8 +33,8 @@ Your task is to analyze the learning topic and reference materials, then generat
       "title": "<short card title, 5-15 words>",
       "front": "<question or prompt>",
       "back": "<answer>",
-      "explanation": "<optional: why the answer is correct>",
-      "type": "BASIC|REVERSED|CLOZE|MULTIPLE_CHOICE|MARKDOWN|RICH_TEXT",
+      "explanation": "<why the answer is correct; required for TRUE_FALSE>",
+      "type": "BASIC|REVERSED|CLOZE|MULTIPLE_CHOICE|TRUE_FALSE|MARKDOWN|RICH_TEXT",
       "tags": [
         "<tag1>",
         "<tag2>"
@@ -53,9 +54,9 @@ Your task is to analyze the learning topic and reference materials, then generat
 
 `media` and `mediaTarget` are OPTIONAL. Omit `media` entirely (or use `[]`) for plain-text cards — this is the default and should be used for most cards. `mediaTarget` accepts `both` (default), `front`, or `back` and applies to the whole card.
 
-`explanation` is OPTIONAL and rendered below the answer after reveal. Use it to explain *why* the
-answer is correct, when that reasoning is worth keeping. Never put that reasoning in `back`
-instead — see the MULTIPLE_CHOICE rules below.
+`explanation` is required for TRUE_FALSE and optional for other types. It is rendered below
+the answer after reveal. Use it to explain *why* the answer is correct. Put that reasoning in
+`explanation`.
 
 ---
 
@@ -100,6 +101,7 @@ Choose the most appropriate type automatically.
 - REVERSED: bidirectional associations
 - CLOZE: terminology, formulas, syntax, commands, key phrases
 - MULTIPLE_CHOICE: concepts requiring discrimination
+- TRUE_FALSE: misconceptions or statements whose truth the source resolves
 - MARKDOWN: structured notes, tables, or summaries
 - RICH_TEXT: rich formatted text using HTML tags (<b>, <i>, <ul>/<li>, <p>, <code>, etc.). Do NOT use Markdown syntax.
 
@@ -126,6 +128,11 @@ Do not force a single card type throughout the deck.
 ### Special Rules
 
 - CLOZE cards: place {{c1::answer}} directly in `front`; explain the answer in `back`.
+- TRUE_FALSE:
+  - `front`: one statement that can be judged from the source
+  - `back`: the exact JSON string `"true"` or `"false"`
+  - `explanation`: required. Explain the deciding fact and correct false statements.
+  - Use `media` and `mediaTarget` when a supplied image is needed to judge the statement.
 - MULTIPLE_CHOICE:
   - `front`: the question only (no options, no prefixes, no numbering)
   - `back`: one option per line; prefix the correct option with `+`
@@ -147,6 +154,7 @@ Do not force a single card type throughout the deck.
   - REVERSED
   - CLOZE
   - MULTIPLE_CHOICE
+  - TRUE_FALSE
   - MARKDOWN
   - RICH_TEXT
 - Never generate `AI_GENERATED`.

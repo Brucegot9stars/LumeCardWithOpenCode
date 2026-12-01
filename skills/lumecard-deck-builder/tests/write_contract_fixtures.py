@@ -19,9 +19,10 @@ def write_fixtures(output):
     maximum = copy.deepcopy(valid)
     for collection in ("knowledgeBases", "decks", "cards"):
         maximum[collection][0]["version"] = builder.LONG_MAX
-    # Older skills omitted the optional explanation from every card.
+    # Older skills omitted explanations for their supported card types.
     for card in maximum["cards"]:
-        card.pop("explanation", None)
+        if card["type"] != "TRUE_FALSE":
+            card.pop("explanation", None)
     cases.append(("long_max", maximum, True))
 
     def image_card(data):
@@ -57,6 +58,16 @@ def write_fixtures(output):
     choice = next(c for c in explained["cards"] if c.get("type") == "MULTIPLE_CHOICE")
     choice["explanation"] = "    val items = mutableListOf(1)\n\n只读接口允许底层集合继续变化。🧠"
     cases.append(("explanation_choice", explained, True))
+
+    for name, field, value in (("judgment_invalid_answer", "back", "yes"),
+                               ("judgment_missing_reason", "explanation", None)):
+        data = copy.deepcopy(valid)
+        judgment = next(c for c in data["cards"] if c["type"] == "TRUE_FALSE")
+        if value is None:
+            judgment.pop(field)
+        else:
+            judgment[field] = value
+        cases.append((name, data, False))
 
     # No oversized-explanation case here on purpose: the app's share import path (importData)
     # applies no length caps to any card text field, including front/back. Only the scoped object

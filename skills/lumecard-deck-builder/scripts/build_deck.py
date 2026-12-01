@@ -8,12 +8,13 @@ import os
 import re
 import stat
 import sys
+import unicodedata
 import uuid
 import zipfile
 import zlib
 from pathlib import Path
 
-TYPES = {"BASIC", "REVERSED", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN"}
+TYPES = {"BASIC", "REVERSED", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN", "TRUE_FALSE"}
 FONTS = {"default", "sans-serif", "serif", "monospace", "cursive"}
 MEDIA_TARGETS = {"both", "front", "back"}
 MEDIA_ALIGNMENTS = {"start", "center", "end"}
@@ -498,11 +499,17 @@ def card_content(card, where="card"):
     kind = card.get("type")
     options = card.get("options")
     if kind is None:
-        kind = ("MULTIPLE_CHOICE" if options is not None else "CLOZE" if CLOZE.search(front)
+        kind = ("TRUE_FALSE" if "answer" in card else "MULTIPLE_CHOICE" if options is not None
+                else "CLOZE" if CLOZE.search(front)
                 else "REVERSED" if card.get("bidirectional") is True
                 else "MARKDOWN" if re.search(r"```|(?m:^#{1,6} |^[-*] |^\|)", front + "\n" + back)
                 else "BASIC")
     require(kind in TYPES, where + ".type: unsupported type " + str(kind))
+    if "answer" in card:
+        require(kind == "TRUE_FALSE", where + ".answer requires TRUE_FALSE")
+        require(type(card["answer"]) is bool, where + ".answer: expected boolean")
+        require("back" not in card, where + ": specify only one of answer and back")
+        back = "true" if card["answer"] else "false"
     if options is not None:
         require(kind == "MULTIPLE_CHOICE", where + ".options require MULTIPLE_CHOICE")
         options = objects(options, where + ".options")
@@ -518,6 +525,12 @@ def card_content(card, where="card"):
     if kind == "CLOZE":
         require(CLOZE.search(front) is not None, where + ": CLOZE requires {{c1::answer}} in front")
         back = back or "; ".join(m.group(1).split("::")[0] for m in CLOZE.finditer(front))
+    if kind == "TRUE_FALSE":
+        require(back in ("true", "false"), where + '.back: expected "true" or "false"')
+        explanation = card.get("explanation")
+        require(isinstance(explanation, str) and any(
+            not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc") for char in explanation
+        ), where + ".explanation: TRUE_FALSE requires an explanation")
     text(back, where + ".back")
     if kind == "MULTIPLE_CHOICE":
         back = back.replace("\r\n", "\n").replace("\r", "\n")

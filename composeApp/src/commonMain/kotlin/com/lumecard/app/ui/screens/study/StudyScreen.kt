@@ -45,6 +45,7 @@ import com.lumecard.app.i18n.I18nStrings
 import com.lumecard.app.ui.screens.settings.SettingsStateHolder
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
+import com.lumecard.shared.model.requiresChoice
 import com.lumecard.shared.model.Rating
 import com.lumecard.shared.data.generateUuid
 import kotlinx.coroutines.delay
@@ -473,7 +474,7 @@ class StudyScreen(
                                             .then(if (vCenter) Modifier.heightIn(min = viewportHeight) else Modifier)
                                             .then(
                                                 if (settingsState.answerDisplayMode == AnswerDisplayMode.FLIP
-                                                    && currentCard.type != CardType.MULTIPLE_CHOICE
+                                                    && !currentCard.type.requiresChoice
                                                 ) {
                                                     Modifier.pointerInput(currentCard.id, imageViewerOpen) {
                                                         detectTapGestures {
@@ -485,7 +486,7 @@ class StudyScreen(
                                         contentAlignment = if (vCenter) Alignment.Center else Alignment.TopStart
                                     ) {
                                         val onConfirmChoice: (() -> Unit)? = remember(currentCard) {
-                                            if (currentCard.type == CardType.MULTIPLE_CHOICE) {
+                                            if (currentCard.type.requiresChoice) {
                                                 { viewModel.flipCard() }
                                             } else null
                                         }
@@ -681,7 +682,7 @@ class StudyScreen(
                                 Text(strings.studyPreviousCard)
                             }
 
-                            if (!isFlipped && currentCard.type != CardType.MULTIPLE_CHOICE) {
+                            if (!isFlipped && !currentCard.type.requiresChoice) {
                                 Button(
                                     onClick = { viewModel.flipCard() },
                                     interactionSource = null,

@@ -35,6 +35,7 @@ import com.lumecard.app.ui.components.MarkdownText
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
+import com.lumecard.shared.model.hasVisibleCardExplanation
 import com.lumecard.app.ui.screens.settings.AnswerDisplayMode
 import org.koin.compose.koinInject
 
@@ -57,7 +58,7 @@ internal fun CardContent(
     // recomposition. The Dialog is an independent layer and never enters the 3D/mirror subtree.
     var viewerTarget by remember(card.id) { mutableStateOf<Pair<ImageRef, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
     LaunchedEffect(viewerTarget) { onImageViewerChanged(viewerTarget != null) }
-    var selectedOptions by remember(card.id, card.back) { mutableStateOf(emptySet<Int>()) }
+    var selectedOptions by remember(card.id, card.type, card.back) { mutableStateOf(emptySet<Int>()) }
     val front: @Composable (Boolean) -> Unit = { readOnly ->
         CardFace(
             card, showBack = false,
@@ -65,7 +66,11 @@ internal fun CardContent(
             horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily,
             selectedOptions = selectedOptions,
             onToggleChoice = { index ->
-                selectedOptions = if (index in selectedOptions) selectedOptions - index else selectedOptions + index
+                selectedOptions = when {
+                    card.type == CardType.TRUE_FALSE -> setOf(index)
+                    index in selectedOptions -> selectedOptions - index
+                    else -> selectedOptions + index
+                }
             },
         )
     }
@@ -276,13 +281,25 @@ internal fun CardFace(
                     Text(annotated, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = textAlign, fontSize = fontSize.sp)
                 }
             }
-            CardType.MULTIPLE_CHOICE -> {
+            CardType.MULTIPLE_CHOICE, CardType.TRUE_FALSE -> {
                 val question = card.front
                 // 先 trim 再过滤空串，避免行尾空白/空白选项导致 index 与展示不一致。
                 val options = remember(card.back) { card.back.split("\n").map { it.trim() }.filter { it.isNotBlank() } }
-                val cleanOptions = remember(options) { options.map { it.removePrefix("+").trim() } }
-                val correctIndices = remember(options) {
-                    options.mapIndexedNotNull { i, opt -> if (opt.startsWith("+")) i else null }.toSet()
+                val cleanOptions = if (card.type == CardType.TRUE_FALSE) {
+                    listOf(strings.trueFalseTrue, strings.trueFalseFalse)
+                } else {
+                    remember(options) { options.map { it.removePrefix("+").trim() } }
+                }
+                val correctIndices = if (card.type == CardType.TRUE_FALSE) {
+                    when (card.back.toBooleanStrictOrNull()) {
+                        true -> setOf(0)
+                        false -> setOf(1)
+                        null -> emptySet()
+                    }
+                } else {
+                    remember(options) {
+                        options.mapIndexedNotNull { i, opt -> if (opt.startsWith("+")) i else null }.toSet()
+                    }
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f),
@@ -368,7 +385,7 @@ internal fun CardExplanation(
     fontSize: Int,
     fontFamily: FontFamily?,
 ) {
-    if (!remember(explanation) { hasVisibleExplanation(explanation) }) return
+    if (!remember(explanation) { hasVisibleCardExplanation(explanation) }) return
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (horizontalCenter) Alignment.CenterHorizontally else Alignment.Start,
@@ -384,7 +401,7 @@ internal fun CardExplanation(
                     modifier = Modifier.fillMaxWidth(),
                     center = true,
                 )
-                CardType.MULTIPLE_CHOICE -> Text(
+                CardType.MULTIPLE_CHOICE, CardType.TRUE_FALSE -> Text(
                     text = explanation,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
@@ -416,6 +433,7 @@ internal fun cardTypeName(type: CardType): String {
         CardType.REVERSED -> strings.studyCardTypeReversed
         CardType.CLOZE -> strings.studyCardTypeCloze
         CardType.MULTIPLE_CHOICE -> strings.studyCardTypeChoice
+        CardType.TRUE_FALSE -> strings.cardTypeTrueFalse
         CardType.MARKDOWN -> strings.studyCardTypeMarkdown
         CardType.AI_GENERATED -> strings.studyCardTypeAi
         CardType.RICH_TEXT -> strings.studyCardTypeRichText
@@ -466,7 +484,7 @@ internal fun RichTextCardFace(html: String, horizontalCenter: Boolean = false, e
                 }
                 builder.toAnnotatedString()
             }
-            if (explanationLabel == null || remember(annotated.text) { hasVisibleExplanation(annotated.text) }) {
+            if (explanationLabel == null || remember(annotated.text) { hasVisibleCardExplanation(annotated.text) }) {
                 if (explanationLabel != null) ExplanationHeading(explanationLabel)
                 BasicText(
                     text = annotated,
@@ -515,14 +533,6 @@ internal fun formatElapsedTime(totalSeconds: Int, strings: I18nStrings): String 
         StringBuilder().append(seconds).append(strings.timeSeconds).toString()
     }
 }
-
-/**
- * True when the text contains at least one character a reader can actually see. `isNotBlank()`
- * treats zero-width joiners and similar format characters as content, so text pasted from a web
- * page can pass that check while rendering as nothing.
- */
-internal fun hasVisibleExplanation(text: String): Boolean =
-    text.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL }
 
 // The explanation editor accepts plain text even on rich-text cards. Match explicit HTML markup
 // so type parameters such as List<T> and ordinary line breaks keep their literal meaning.

@@ -9,7 +9,10 @@ If a source contradicts itself, flag it and request clarification rather than gu
 Prefer BASIC for concepts and Q&A. Choose REVERSED only for genuinely symmetric pairs
 (word ↔ translation), never a many-to-one definition. Use CLOZE for facts needing context.
 Use MULTIPLE_CHOICE only when the source or user supplies credible alternatives; avoid
-invented factual distractors. MARKDOWN suits code and structured comparisons. Basic is
+invented factual distractors. For TRUE_FALSE, write one claim that the source can verify,
+preserve any qualifiers, and provide a brief reason or the corrected fact. When an image is
+part of the question, place it on the front. Use the back for an image that gives away the answer.
+MARKDOWN suits code and structured comparisons. Basic is
 the fallback when evidence for a specialized format is absent.
 
 The helper chooses choice for explicit options, then cloze markers, then bidirectional,

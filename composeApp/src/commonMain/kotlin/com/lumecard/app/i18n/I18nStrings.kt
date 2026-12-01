@@ -180,6 +180,14 @@ interface I18nStrings {
     val cardTypeReversed: String
     val cardTypeCloze: String
     val cardTypeChoice: String
+    val cardTypeTrueFalse: String
+    val cardTypeTrueFalseDesc: String
+    val cardTypeTrueFalseHelp: String
+    val cardTypeTrueFalseExample: String
+    val cardTrueFalseStatement: String
+    val cardTrueFalseExplanation: String
+    val trueFalseTrue: String
+    val trueFalseFalse: String
     val cardTypeMarkdown: String
     val cardTypeAi: String
     val cardTypeRichText: String
@@ -920,6 +928,7 @@ interface I18nStrings {
         "INVALID_ID" -> "The file contains a broken reference"
         "INVALID_TIMESTAMP" -> "The file contains an invalid timestamp"
         "INVALID_CARD_TYPE" -> "The file contains an unknown card type"
+        "INVALID_TRUE_FALSE" -> "A true/false card must have a statement, a valid answer and an explanation"
         "DUPLICATE_ID" -> "The file contains duplicate IDs"
         "DECK_CYCLE" -> "The file contains a deck parent cycle"
         "PAYLOAD_TOO_LARGE" -> "The file is too large"

@@ -395,5 +395,17 @@ x = (-b ± √(b² - 4ac)) / 2a
             tags = listOf("演示"),
             createdAt = now, updatedAt = now,
         ))
+
+        add(Card(
+            id = "demo_card_019",
+            deckId = "demo_deck_001",
+            type = CardType.TRUE_FALSE,
+            title = "复习时机",
+            front = "间隔重复要求每次复习都使用完全相同的时间间隔。",
+            back = "false",
+            explanation = "间隔重复会调整复习间隔。记得牢的卡片可以隔更久再复习，容易忘的卡片则需要更早复习。",
+            tags = listOf("间隔重复"),
+            createdAt = now, updatedAt = now,
+        ))
     }
 }

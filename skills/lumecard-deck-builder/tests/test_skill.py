@@ -49,15 +49,16 @@ class WorkflowTests(unittest.TestCase):
         self.data = builder.build(self.plan)
 
     def test_end_to_end(self):
-        self.assertEqual(builder.validate(self.data), {"knowledgeBases": 1, "decks": 1, "cards": 4})
-        self.assertEqual([c["type"] for c in self.data["cards"]], ["BASIC", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN"])
+        self.assertEqual(builder.validate(self.data), {"knowledgeBases": 1, "decks": 1, "cards": 5})
+        self.assertEqual([c["type"] for c in self.data["cards"]],
+                         ["BASIC", "CLOZE", "MULTIPLE_CHOICE", "MARKDOWN", "TRUE_FALSE"])
         self.assertTrue(self.data["cards"][2]["back"].startswith("+"))
         self.assertNotIn("reviewLogs", self.data)
 
     def test_multilevel_references_and_uuid(self):
         self.plan["knowledgeBases"].append(copy.deepcopy(self.plan["knowledgeBases"][0]))
         data = builder.build(self.plan)
-        self.assertEqual(builder.validate(data)["cards"], 8)
+        self.assertEqual(builder.validate(data)["cards"], 10)
         self.assertNotEqual(data["cards"][0]["id"], self.data["cards"][0]["id"])
 
     def test_explicit_style_and_source(self):
@@ -89,6 +90,21 @@ class WorkflowTests(unittest.TestCase):
         for card in cases:
             with self.subTest(card=card), self.assertRaises(ValueError):
                 builder.card_content(card)
+
+    def test_true_false_plan_serializes_answer_with_separate_explanation_and_image(self):
+        card = self.data["cards"][-1]
+        self.assertEqual(card["back"], "false")
+        self.assertNotIn("answer", card)
+        self.assertTrue(card["explanation"])
+        self.assertEqual(card["media"][0]["filePath"], "https://example.com/jvm-pipeline.png")
+        self.assertEqual(card["metadata"]["mediaTarget"], "back")
+        statement = {"front": "A square has four sides.", "answer": True,
+                     "explanation": "A square is a quadrilateral."}
+        self.assertEqual(builder.card_content(statement)[1:], ("true", "TRUE_FALSE"))
+        for overrides in ({"answer": 1}, {"answer": "true"}, {"back": "false"},
+                          {"explanation": ""}, {"explanation": "\u200b"}, {"options": []}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                builder.card_content(dict(statement, **overrides))
 
     def test_dangling_and_duplicate_ids(self):
         self.data["cards"][0]["deckId"] = "missing"
@@ -409,7 +425,8 @@ class WorkflowTests(unittest.TestCase):
             make_png(root / "mito.png", 4, 4, (200, 60, 60))
             plan = {
                 "knowledgeBases": [{"name": "Biology", "decks": [{"name": "Cells", "cards": [
-                    {"front": "Which organelle makes ATP?", "back": "Mitochondrion.",
+                    {"front": "Mitochondria can make ATP.", "answer": True,
+                     "explanation": "In oxidative phosphorylation, ATP synthase makes ATP.",
                      "media": [{"id": "m1", "type": "IMAGE", "sourcePath": str(root / "mito.png"),
                                 "caption": "Mitochondrion"}], "mediaTarget": "front"},
                     {"front": "Same file twice", "back": "Deduped", "media": [
@@ -440,6 +457,9 @@ class WorkflowTests(unittest.TestCase):
                     self.assertIn(builder.ARCHIVE_MEDIA_DIR + item["filePath"], names)
 
             mito = data["cards"][0]["media"][0]
+            self.assertEqual(data["cards"][0]["type"], "TRUE_FALSE")
+            self.assertEqual(data["cards"][0]["back"], "true")
+            self.assertTrue(data["cards"][0]["explanation"])
             self.assertEqual(mito["mimeType"], "image/png")
             self.assertEqual(mito["size"], (root / "mito.png").stat().st_size)
             self.assertEqual(data["cards"][0]["metadata"]["mediaTarget"], "front")
@@ -1587,12 +1607,12 @@ class StructureTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             cases = builder.load(Path(tmp) / "manifest.json")["cases"]
-            self.assertEqual(len(cases), 12)
+            self.assertEqual(len(cases), 14)
             self.assertEqual(sum(case["accepted"] for case in cases), 5)
             for case in cases:
                 data = builder.load(Path(tmp) / case["file"])
                 if case["accepted"]:
-                    self.assertEqual(builder.validate(data)["cards"], 5)
+                    self.assertEqual(builder.validate(data)["cards"], 6)
                 else:
                     with self.assertRaises(ValueError):
                         builder.validate(data)

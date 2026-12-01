@@ -77,6 +77,7 @@
       "type": "MULTIPLE_CHOICE",
       "front": "哪项准确描述 Kotlin List？",
       "back": "+只读接口，不保证底层集合不会改变\n保证底层集合不可变",
+      "explanation": "List 只暴露读取操作；底层是否可变取决于实现，例如 mutableListOf 返回的实例仍可被修改。",
       "tags": [],
       "media": [],
       "metadata": {
@@ -104,6 +105,25 @@
         "fontSize": "16",
         "fontFamily": "monospace",
         "source": "notes.md code block"
+      }
+    },
+    {
+      "id": "card_e805d59c-203e-4f6b-bae3-98186bdb87aa",
+      "createdAt": "2026-11-04T01:32:13Z",
+      "updatedAt": "2026-11-04T01:32:13Z",
+      "version": 1,
+      "deckId": "deck_64b77dd9-a2ef-4a67-b016-11d432a5d651",
+      "type": "TRUE_FALSE",
+      "front": "JVM 直接执行 Java 源代码。",
+      "back": "false",
+      "explanation": "JVM 执行字节码。Java 源代码需要先编译成字节码。",
+      "tags": [],
+      "media": [
+        {"id": "img_jvm_pipeline", "type": "IMAGE", "filePath": "https://example.com/jvm-pipeline.png", "caption": "Java 编译与执行流程"}
+      ],
+      "metadata": {
+        "source": "notes.md paragraph 1",
+        "mediaTarget": "back"
       }
     }
   ]

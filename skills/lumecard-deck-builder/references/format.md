@@ -1,10 +1,11 @@
-# LumeCard content contract (skill 0.4.6)
+# LumeCard content contract (skill 0.4.7)
 
 Audited against LumeCardWithOpenCode commit `ed6feb7` and re-verified against the archive
 export/import rework (app 0.27.0, branch `feat/card-image-support`, 2026-11-23) plus the
 skill-side archive writer (0.4.4) and the optional card `explanation` field (0.4.6); verify
 with Git history if the app changes. Export version `1.0.0`, schema `1`. Optional fields are
 additive-only: they carry defaults, so an older app drops them on read rather than failing.
+Cards with `TRUE_FALSE` require a LumeCard build that supports this card type.
 Evidence: `shared/src/commonMain/kotlin/com/lumecard/shared/data/ExportManager.kt`
 (`ShareExport`, `ExportKnowledgeBase`, `ExportDeck`, `ExportCard`, `importData`);
 `shared/src/commonMain/kotlin/com/lumecard/shared/model/Models.kt` (`Card`, `Media`);
@@ -20,17 +21,19 @@ This helper validates a strict **new content subset**, not every historical app 
   {"front":"What contains a cell's genetic information?","back":"DNA.","source":"Notes §1"},
   {"front":"DNA stores {{c1::genetic information}}."},
   {"front":"Which is a nucleic acid?","options":[{"text":"DNA","correct":true},{"text":"Glucose","correct":false}]},
-  {"front":"Identify this organelle","back":"Mitochondrion",
-   "media":[{"id":"img_mito","filePath":"a1b2c3.png","caption":"Mitochondrion diagram"}],
-   "mediaTarget":"both"}
+  {"type":"TRUE_FALSE","front":"A mitochondrion is a type of nucleus.","answer":false,
+   "explanation":"A mitochondrion and a nucleus are distinct organelles.",
+   "media":[{"id":"img_cell","type":"IMAGE","sourcePath":"/path/to/cell.png","caption":"Cell diagram"}],
+   "mediaTarget":"back"}
 ]}]}]}
 ```
 
 Optional card fields: `title` (string, up to 200 characters, shown in the card list),
-`type`, `tags` (string array), `source` (locator), `explanation` (string; shown below the answer on the back, including
-choice cards), `bidirectional` (true only for safe two-way recall), `style` with boolean `hcenter`/
+`type`, `tags` (string array), `source` (locator), `explanation` (string, shown below
+the answer and required for `TRUE_FALSE`), `bidirectional` (true only for safe two-way recall), `style` with boolean `hcenter`/
 `vcenter`, integer `fontSize` 12–120, built-in `fontFamily` ID, `options` (array of
-`{text, correct}` for `MULTIPLE_CHOICE`, converted into the `back` option lines), plus
+`{text, correct}` for `MULTIPLE_CHOICE`, converted into the `back` option lines),
+`answer` (a JSON boolean that implies `TRUE_FALSE` and replaces `back` in the plan), plus
 the optional image fields `media` (array) and `mediaTarget` (`both`/`front`/`back`,
 default `both`). This plan is NOT an import file. Feed it to the builder. Unknown
 optional plan fields are not copied.
@@ -198,7 +201,7 @@ without them still loads).
 `mediaTarget` appears in `metadata` only when the card has images.
 Never include private learning plans, settings, review logs, scheduling or tombstones.
 The strict validator accepts only documented share/record fields; plan-only fields such
-as `options`, `style` and `bidirectional` do not belong in an export. `deviceId`, if
+as `answer`, `options`, `style` and `bidirectional` do not belong in an export. `deviceId`, if
 present, must be a string or null. Record versions must be integers 1..9223372036854775807
 (Kotlin Long). `backupFormatVersion` is forbidden in this new-content subset.
 
@@ -218,6 +221,10 @@ present, must be a string or null. Record versions must be integers 1..922337203
   Export option separators must be LF (`\n`), matching the app renderer. The builder
   normalizes CRLF/CR in a plan's choice back; validation never rewrites an existing file.
   Individual option text cannot contain line breaks, including Unicode separators.
+- `TRUE_FALSE` (skill 0.4.7): `front` is one statement. Serialized `back` is the lowercase
+  string `"true"` or `"false"`. The required `explanation` briefly justifies the answer or
+  gives the correction. Study shows the answer and explanation after the learner confirms
+  a choice. Local and HTTPS images can be placed on the front, back or both faces.
 - `MARKDOWN`: fenced code, lists, headings or tables; preserve valid Markdown syntax.
   Renderer currently applies its own font/alignment settings; stored metadata does
   not guarantee a visible change for this card type.

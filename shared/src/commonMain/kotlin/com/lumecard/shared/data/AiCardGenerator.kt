@@ -8,6 +8,7 @@ import com.lumecard.shared.model.Deck
 import com.lumecard.shared.model.KnowledgeBase
 import com.lumecard.shared.model.Media
 import com.lumecard.shared.model.MediaType
+import com.lumecard.shared.model.isValidTrueFalseCard
 import com.lumecard.shared.model.normalizeCardExplanation
 import com.lumecard.shared.repository.CardRepository
 import com.lumecard.shared.repository.DeckRepository
@@ -97,16 +98,25 @@ class AiCardGenerator(
                 }
             }
 
-            if (parsed.cards.isEmpty()) {
+            val usableCards = parsed.cards.filter { item ->
+                parseCardType(item.type) != CardType.TRUE_FALSE ||
+                    isValidTrueFalseCard(item.front, item.back, aiCardExplanation(item.explanation.orEmpty()))
+            }
+            val skipped = parsed.cards.size - usableCards.size
+            if (skipped > 0) {
+                onLog?.invoke(LogEntry(now, LogEntryType.WARNING, "Invalid true/false cards",
+                    "$skipped cards lacked a valid statement, true/false answer or explanation"))
+            }
+            if (usableCards.isEmpty()) {
                 return Result.failure(
                     AiCardException(AiCardError.NO_CONTENT, "AI returned no cards")
                 )
             }
 
             val (kbId, deckId) = resolveEntities(request, parsed)
-            val cardIds = createCards(deckId, parsed)
+            val cardIds = createCards(deckId, parsed.copy(cards = usableCards))
 
-            val cardTypes = parsed.cards.groupBy { it.type }.map { (t, c) -> "${c.size}x $t" }.joinToString(", ")
+            val cardTypes = usableCards.groupBy { it.type }.map { (t, c) -> "${c.size}x $t" }.joinToString(", ")
             onLog?.invoke(LogEntry(now, LogEntryType.PARSE_RESULT, "Parse Result", "${cardIds.size} cards parsed ($cardTypes) → deck: ${parsed.deck_name}"))
 
             Result.success(
@@ -350,6 +360,7 @@ class AiCardGenerator(
         CardType.REVERSED,
         CardType.CLOZE,
         CardType.MULTIPLE_CHOICE,
+        CardType.TRUE_FALSE,
         CardType.MARKDOWN,
         CardType.RICH_TEXT,
     )

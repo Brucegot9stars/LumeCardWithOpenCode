@@ -257,6 +257,7 @@ class BackupRestoreService(private val database: LumeCardDatabase) {
         data.cards.forEach {
             validate(it.deckId in deckIds, "Card.deckId", "Missing deck")
             snapshotField("Card.type") { CardType.valueOf(it.type) }
+            validate(it.hasValidTrueFalseContent(), "Card", "Invalid true/false statement, answer or explanation")
             timestamps("Card", it.createdAt, it.updatedAt, it.lastReviewedAt, it.nextReviewAt, it.deletedAt, it.syncedAt)
         }
         data.reviewLogs.forEach {

@@ -2,10 +2,12 @@ package com.lumecard.shared.data
 
 import com.lumecard.shared.AppVersion
 import com.lumecard.shared.model.Card
+import com.lumecard.shared.model.CardType
 import com.lumecard.shared.model.Deck
 import com.lumecard.shared.model.KnowledgeBase
 import com.lumecard.shared.model.LearningPlan
 import com.lumecard.shared.model.ReviewLog
+import com.lumecard.shared.model.isValidTrueFalseCard
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -301,6 +303,7 @@ class ExportManager {
     fun importShareData(jsonString: String): ShareExport? {
         return try {
             json.decodeFromString(ShareExport.serializer(), jsonString)
+                .takeIf { it.cards.all(ExportCard::hasValidTrueFalseContent) }
         } catch (_: Exception) {
             null
         }
@@ -331,6 +334,7 @@ class ExportManager {
         return try {
             val export = json.decodeFromString(DataExport.serializer(), jsonString)
             if (export.exportType !in setOf("backup", "share") || export.backupFormatVersion !in 1..2) return null
+            if (!export.cards.all(ExportCard::hasValidTrueFalseContent)) return null
             when (export.schemaVersion) {
                 1 -> migrateV1DataToV2(export)
                 AppVersion.SCHEMA_VERSION -> export
@@ -350,6 +354,7 @@ class ExportManager {
     fun importLegacy(jsonString: String): Pair<DataExport?, ConfigExport?> {
         return try {
             val export = json.decodeFromString(DataExport.serializer(), jsonString)
+            if (!export.cards.all(ExportCard::hasValidTrueFalseContent)) return Pair(null, null)
             val data = export.copy(schemaVersion = AppVersion.SCHEMA_VERSION)
             val config = ConfigExport(
                 exportDate = data.exportDate,
@@ -404,3 +409,6 @@ class ExportManager {
         }
     }
 }
+
+internal fun ExportCard.hasValidTrueFalseContent(): Boolean =
+    type != CardType.TRUE_FALSE.name || isValidTrueFalseCard(front, back, explanation)

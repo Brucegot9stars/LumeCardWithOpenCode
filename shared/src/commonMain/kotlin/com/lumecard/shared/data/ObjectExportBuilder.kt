@@ -359,6 +359,7 @@ object ObjectExportBuilder {
             } catch (_: Exception) {
                 return ObjectTransferError.INVALID_CARD_TYPE
             }
+            if (!it.hasValidTrueFalseContent()) return ObjectTransferError.INVALID_TRUE_FALSE
             if (!validTimestamp(it.createdAt) || !validTimestamp(it.updatedAt)) return ObjectTransferError.INVALID_TIMESTAMP
             listOfNotNull(it.lastReviewedAt, it.nextReviewAt, it.deletedAt, it.syncedAt).forEach { v ->
                 if (!validTimestamp(v)) return ObjectTransferError.INVALID_TIMESTAMP

@@ -79,8 +79,19 @@ enum class CardType {
     MULTIPLE_CHOICE,
     MARKDOWN,
     AI_GENERATED,
-    RICH_TEXT
+    RICH_TEXT,
+    TRUE_FALSE
 }
+
+val CardType.requiresChoice: Boolean
+    get() = this == CardType.MULTIPLE_CHOICE || this == CardType.TRUE_FALSE
+
+fun isValidTrueFalseCard(front: String, back: String, explanation: String): Boolean =
+    front.isNotBlank() && back.toBooleanStrictOrNull() != null && hasVisibleCardExplanation(explanation)
+
+// Ignore invisible format characters that can survive copy and paste.
+fun hasVisibleCardExplanation(text: String): Boolean =
+    text.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL }
 
 @Serializable
 data class Media(

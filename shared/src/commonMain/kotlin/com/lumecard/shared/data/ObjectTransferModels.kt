@@ -72,6 +72,7 @@ enum class ObjectTransferError {
     INVALID_ID,
     INVALID_TIMESTAMP,
     INVALID_CARD_TYPE,
+    INVALID_TRUE_FALSE,
     DUPLICATE_ID,
     DECK_CYCLE,
     PAYLOAD_TOO_LARGE,
