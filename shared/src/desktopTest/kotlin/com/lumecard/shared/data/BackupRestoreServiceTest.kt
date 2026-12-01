@@ -42,13 +42,16 @@ class BackupRestoreServiceTest {
 
     @Test
     fun snapshotRoundTripIncludesStateAndTombstones() = withDatabase { _, database, service ->
-        val original = backup().copy(cards = backup().cards.map { it.copy(deletedAt = date) })
+        val original = backup().copy(cards = backup().cards.map {
+            it.copy(deletedAt = date, explanation = "    code\n\n依据 🧠")
+        })
         service.replace(original)
         val export = ExportManager()
         val decoded = assertNotNull(export.importBackup(export.encodeBackup(service.snapshot())))
         service.replace(decoded)
         assertEquals(state, database.lumeCardDatabaseQueries.selectAlgorithmState("card").executeAsOne().state_json)
         assertEquals(date, database.lumeCardDatabaseQueries.selectCardById("card").executeAsOne().deleted_at)
+        assertEquals(original.cards.single().explanation, service.snapshot().cards.single().explanation)
         assertEquals(original.reviewLogs, service.snapshot().reviewLogs)
         assertEquals(original.learningPlans, service.snapshot().learningPlans)
         assertEquals("1,3", service.snapshot().splashQuotes?.hiddenDefaultIndices)
@@ -133,10 +136,12 @@ class BackupRestoreServiceTest {
         service.replace(backup())
         val extra = backup().cards.single().copy(id = "extra")
         service.merge(backup().copy(cards = backup().cards + extra))
-        val updated = backup().copy(cards = backup().cards.map { it.copy(front = "updated") })
+        val updated = backup().copy(cards = backup().cards.map { it.copy(front = "updated", explanation = "reason") })
         service.merge(updated)
         assertEquals(setOf("card", "extra"), service.snapshot().cards.map { it.id }.toSet())
-        assertEquals("updated", database.lumeCardDatabaseQueries.selectCardById("card").executeAsOne().front)
+        val mergedCard = database.lumeCardDatabaseQueries.selectCardById("card").executeAsOne()
+        assertEquals("updated", mergedCard.front)
+        assertEquals("reason", mergedCard.explanation)
         assertEquals(state, database.lumeCardDatabaseQueries.selectAlgorithmState("card").executeAsOne().state_json)
         assertEquals(1, service.snapshot().reviewLogs.size)
     }

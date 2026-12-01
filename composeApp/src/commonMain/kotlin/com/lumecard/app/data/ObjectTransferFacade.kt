@@ -20,6 +20,7 @@ import com.lumecard.shared.data.ObjectImportService
 import com.lumecard.shared.data.ObjectTransferError
 import com.lumecard.shared.data.ObjectTransferException
 import com.lumecard.shared.data.ObjectType
+import com.lumecard.shared.model.Deck
 import com.lumecard.shared.model.MediaType
 import com.lumecard.shared.repository.CardRepository
 import com.lumecard.shared.repository.DeckRepository
@@ -87,6 +88,33 @@ sealed interface ObjectPreviewOutcome {
 
 private data class ObjectImportRun(val plan: ObjectImportPlan, val result: ObjectImportResult)
 
+internal suspend fun buildCardExport(
+    rootIds: List<String>,
+    knowledgeBaseRepository: KnowledgeBaseRepository,
+    deckRepository: DeckRepository,
+    cardRepository: CardRepository,
+    exportDate: String,
+): ObjectBuildResult {
+    val cards = rootIds.distinct().mapNotNull { id ->
+        cardRepository.getById(id)?.takeIf { it.deletedAt == null }
+    }
+    val decks = mutableListOf<Deck>()
+    val visitedDeckIds = mutableSetOf<String>()
+    for (card in cards) {
+        var deckId: String? = card.deckId
+        // Shared ancestors, missing rows and cycles each get at most one lookup.
+        while (deckId != null && visitedDeckIds.add(deckId)) {
+            val deck = deckRepository.getById(deckId)?.takeIf { it.deletedAt == null } ?: break
+            decks += deck
+            deckId = deck.parentId
+        }
+    }
+    val knowledgeBases = decks.map { it.knowledgeBaseId }.distinct().mapNotNull { id ->
+        knowledgeBaseRepository.getById(id)
+    }
+    return ObjectExportBuilder.build(ObjectType.CARD, rootIds, knowledgeBases, decks, cards, exportDate)
+}
+
 /**
  * Platform-facing orchestration for scoped export/import.
  *
@@ -117,11 +145,17 @@ class ObjectTransferFacade(
     suspend fun export(type: ObjectType, rootIds: List<String>): ObjectExportOutcome =
         exportMutex.withLock {
             try {
-                val kbs = knowledgeBaseRepository.getAll().first()
-                val decks = deckRepository.getAll().first()
-                val cards = cardRepository.getAll().first()
                 val built = withContext(Dispatchers.IO) {
-                    ObjectExportBuilder.build(type, rootIds, kbs, decks, cards, Clock.System.now().toString())
+                    if (type == ObjectType.CARD) {
+                        buildCardExport(
+                            rootIds, knowledgeBaseRepository, deckRepository, cardRepository, Clock.System.now().toString(),
+                        )
+                    } else {
+                        val kbs = knowledgeBaseRepository.getAll().first()
+                        val decks = deckRepository.getAll().first()
+                        val cards = cardRepository.getAll().first()
+                        ObjectExportBuilder.build(type, rootIds, kbs, decks, cards, Clock.System.now().toString())
+                    }
                 }
                 when (built) {
                     is ObjectBuildResult.Failure -> ObjectExportOutcome.Failure(
@@ -134,7 +168,13 @@ class ObjectTransferFacade(
                         val objectName = data.export.objectScope?.objectName
                             .orEmpty()
                             .ifBlank { strings.objectTransferTypeLabel(type.wire) }
-                        val manifest = withContext(Dispatchers.IO) { ObjectExportBuilder.encode(data.export) }
+                        val manifest = withContext(Dispatchers.IO) {
+                            ObjectExportBuilder.encode(data.export).takeIf { LumecardArchive.manifestFitsImportLimit(it) }
+                        } ?: return@withLock ObjectExportOutcome.Failure(
+                            strings.objectTransferExportFailed(
+                                strings.objectTransferErrorLabel(ObjectTransferError.PAYLOAD_TOO_LARGE.name)
+                            )
+                        )
                         val hasLocalMedia = withContext(Dispatchers.IO) {
                             LumecardArchive.referencedLocalMedia(data.payloadCards).isNotEmpty()
                         }

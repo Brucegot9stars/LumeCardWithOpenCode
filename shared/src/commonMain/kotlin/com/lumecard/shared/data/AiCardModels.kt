@@ -2,6 +2,12 @@ package com.lumecard.shared.data
 
 import com.lumecard.shared.model.CardType
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 
 enum class AiCardMode {
     AUTO,
@@ -96,4 +102,12 @@ data class AiCardItemJson(
     val tags: List<String> = emptyList(),
     val media: List<AiMediaJson> = emptyList(),
     val mediaTarget: String = "both",
+    /** A malformed optional explanation should not discard an otherwise valid card. */
+    @Serializable(with = AiExplanationSerializer::class)
+    val explanation: String? = null,
 )
+
+internal object AiExplanationSerializer : JsonTransformingSerializer<String?>(String.serializer().nullable) {
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        (element as? JsonPrimitive)?.takeIf { it.isString } ?: JsonNull
+}

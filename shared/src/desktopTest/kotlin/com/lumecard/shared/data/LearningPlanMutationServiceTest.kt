@@ -8,11 +8,13 @@ import com.lumecard.shared.model.LearningPlan
 import com.lumecard.shared.model.Rating
 import com.lumecard.shared.repository.SqlDelightCardRepository
 import com.lumecard.shared.repository.SqlDelightDeckRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.time.Instant
 
 class LearningPlanMutationServiceTest {
     private val date = "2026-01-01T00:00:00Z"
@@ -86,6 +88,28 @@ class LearningPlanMutationServiceTest {
         assertNull(queries.selectDeckById("deck").executeAsOne().deleted_at)
         assertNull(queries.selectCardById("card").executeAsOne().deleted_at)
         assertEquals("[\"deck\"]", queries.selectLearningPlanById("first").executeAsOne().deck_ids)
+    }
+
+    @Test
+    fun cardExplanationSurvivesRepositoryWritesAndDueCardReads() = withDatabase { _, db, _, mutations ->
+        val repository = SqlDelightCardRepository(db, mutations)
+        runBlocking {
+            val old = checkNotNull(repository.getById("card"))
+            val card = old.copy(
+                id = "explained-card",
+                explanation = "    first line\n第二行 🧠",
+                nextReviewAt = Instant.parse("2000-01-01T00:00:00Z"),
+            )
+            repository.insert(card)
+            assertEquals(card.explanation, repository.getById(card.id)?.explanation)
+            assertEquals(card.explanation, repository.getDueCards().first().single { it.id == card.id }.explanation)
+
+            val edited = card.copy(explanation = "updated\n    code")
+            repository.update(edited)
+            val due = repository.getDueCards().first().single { it.id == card.id }
+            assertEquals(edited.explanation, due.explanation)
+            assertEquals(card.back, due.back)
+        }
     }
 
     @Test

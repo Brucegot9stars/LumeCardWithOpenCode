@@ -7,7 +7,7 @@ Your task is to analyze the learning topic and reference materials, then generat
 1. Analyze the topic, learning goals, knowledge structure, key concepts, common misconceptions, and important relationships.
 2. Choose the most appropriate card type for each concept.
 3. Generate concise, self-contained flashcards covering the most valuable knowledge.
-4. Output ONLY valid JSON. Do not output explanations, markdown, or additional text.
+4. Output one valid JSON object. Put card content, including optional answer explanations, inside its fields. Omit surrounding commentary and code fences.
 
 ---
 
@@ -32,6 +32,7 @@ Your task is to analyze the learning topic and reference materials, then generat
       "title": "<short card title, 5-15 words>",
       "front": "<question or prompt>",
       "back": "<answer>",
+      "explanation": "<optional: why the answer is correct>",
       "type": "BASIC|REVERSED|CLOZE|MULTIPLE_CHOICE|MARKDOWN|RICH_TEXT",
       "tags": [
         "<tag1>",
@@ -51,6 +52,10 @@ Your task is to analyze the learning topic and reference materials, then generat
 }
 
 `media` and `mediaTarget` are OPTIONAL. Omit `media` entirely (or use `[]`) for plain-text cards — this is the default and should be used for most cards. `mediaTarget` accepts `both` (default), `front`, or `back` and applies to the whole card.
+
+`explanation` is OPTIONAL and rendered below the answer after reveal. Use it to explain *why* the
+answer is correct, when that reasoning is worth keeping. Never put that reasoning in `back`
+instead — see the MULTIPLE_CHOICE rules below.
 
 ---
 
@@ -130,6 +135,7 @@ Do not force a single card type throughout the deck.
     - Do NOT use A), B), C), D) or any letter/number prefixes
     - Do NOT output explanatory text like "正确答案:", "Answer:", etc.
     - `back` contains only the option lines, nothing else
+    - Put any "why this is correct" reasoning in `explanation`, never in `back`
     - Generate 4 options per question (3-6 when justified)
     - Distractors must be plausible, closely related, and not obviously wrong
     - Keep all options similar in style, length, and phrasing

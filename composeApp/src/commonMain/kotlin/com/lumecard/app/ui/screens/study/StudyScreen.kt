@@ -449,25 +449,28 @@ class StudyScreen(
                                     }
                                 )
                             ) {
-                                        val centerable = currentCard.type == CardType.BASIC || currentCard.type == CardType.REVERSED || currentCard.type == CardType.RICH_TEXT
+                                val centerable = currentCard.type == CardType.BASIC || currentCard.type == CardType.REVERSED || currentCard.type == CardType.RICH_TEXT
                                 val hCenter = centerable && currentCard.metadata["hcenter"].toBoolean()
                                 val vCenter = centerable && currentCard.metadata["vcenter"].toBoolean()
-                                val hasCardMedia = currentCard.media.isNotEmpty()
                                 val fontSize = currentCard.metadata["fontSize"]?.toIntOrNull() ?: 16
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(horizontal = 20.dp, vertical = 12.dp)
                                 ) {
-                                    // vCenter + 有图卡：verticalScroll 会把内容 Box 高度压到内容高度，
-                                    // 使 Center 退化贴顶。用容器的可用高度作为最小高度约束，内容不足
-                                    // 一屏时仍能真正居中；超出一屏时 Box 随内容增高，依旧可滚动。
+                                    // 所有 vCenter 卡都用「最小高度=视口」+ 滚动：内容不足一屏时仍真正居中，
+                                    // 超出一屏时 Box 随内容增高并可滚动。此前只对有图卡这样做，无图卡在
+                                    // vCenter 下不挂滚动，而这张卡外层有 clipToBounds，答案下方新增的
+                                    // 解析一旦超过一屏就会被永久裁掉且没有滚动入口。
                                     val viewportHeight = maxHeight
+                                    val viewportHeightPx = constraints.maxHeight.toFloat()
+                                    val flippedFace = settingsState.answerDisplayMode == AnswerDisplayMode.FLIP && isFlipped
+                                    val scrollState = key(currentCard.id, flippedFace) { rememberScrollState() }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .then(if (vCenter && !hasCardMedia) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                                            .then(if (vCenter && hasCardMedia) Modifier.heightIn(min = viewportHeight) else Modifier)
+                                            .verticalScroll(scrollState)
+                                            .then(if (vCenter) Modifier.heightIn(min = viewportHeight) else Modifier)
                                             .then(
                                                 if (settingsState.answerDisplayMode == AnswerDisplayMode.FLIP
                                                     && currentCard.type != CardType.MULTIPLE_CHOICE
@@ -496,6 +499,7 @@ class StudyScreen(
                                             fontFamily = currentCard.metadata["fontFamily"]?.takeIf { it.isNotBlank() }?.let { FontRegistry.resolveFontFamily(it) },
                                             onConfirmChoice = onConfirmChoice,
                                             onImageViewerChanged = { imageViewerOpen = it },
+                                            viewportHeightPx = viewportHeightPx,
                                         )
                                     }
                                 }

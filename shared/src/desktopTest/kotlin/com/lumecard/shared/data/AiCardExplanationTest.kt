@@ -1,0 +1,73 @@
+package com.lumecard.shared.data
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.lumecard.shared.data.ai.AiClientAdapter
+import com.lumecard.shared.data.ai.AiFallbackManager
+import com.lumecard.shared.database.LumeCardDatabase
+import com.lumecard.shared.repository.InMemoryCardRepository
+import com.lumecard.shared.repository.InMemoryDeckRepository
+import com.lumecard.shared.repository.InMemoryKnowledgeBaseRepository
+import com.lumecard.shared.repository.SqlDelightSettingsRepository
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+class AiCardExplanationTest {
+    @Test
+    fun completeAndTruncatedResponsesSaveExplainedAndUnexplainedCards() = runBlocking {
+        val complete = """
+            {"cards":[
+              {"front":"Why?","back":"+A\nB","type":"MULTIPLE_CHOICE","explanation":"Because {x}."},
+              {"front":"Null","back":"A","explanation":null},
+              {"front":"Omitted","back":"B"},
+              {"front":"Invalid optional field","back":"C","explanation":["why"]}]}
+        """.trimIndent()
+        var payload = complete
+        val http = HttpClient(MockEngine {
+            respond("""{"choices":[{"message":{"role":"assistant","content":${JsonPrimitive(payload)}}}]}""")
+        })
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            LumeCardDatabase.Schema.create(driver)
+            val client = AiClient(http)
+            val adapter = AiClientAdapter(client)
+            val settings = SqlDelightSettingsRepository(LumeCardDatabase(driver))
+            val cards = InMemoryCardRepository()
+            val generator = AiCardGenerator(
+                adapter, AiFallbackManager(AiConfigManager(settings, client), adapter), AiCardPromptManager(settings),
+                InMemoryKnowledgeBaseRepository(), InMemoryDeckRepository(), cards,
+            )
+            val config = AiConfig("test", "Test", "test", "openai_chat", "https://example.test", "key", "model")
+            val request = AiCardRequest(config, AiCardMode.SPECIFY_BOTH, knowledgeBaseId = "kb", deckId = "deck",
+                topic = "Test", referenceMaterials = "", cardCount = 4, systemPrompt = "Generate cards")
+            for (content in listOf(complete, complete.dropLast(2))) {
+                payload = content
+                val logs = mutableListOf<LogEntry>()
+                val result = generator.generate(request, onLog = { logs += it }).getOrThrow()
+                val saved = result.cardIds.map { assertNotNull(cards.getById(it)) }
+                assertEquals(listOf("Because {x}.", "", "", ""), saved.map { it.explanation })
+                assertEquals("Invalid optional field", saved.last().front)
+                assertEquals("C", saved.last().back)
+                assertEquals("+A\nB", saved.first().back)
+                assertEquals(content != complete, logs.any { it.type == LogEntryType.WARNING })
+            }
+        } finally {
+            driver.close()
+            http.close()
+        }
+    }
+
+    @Test
+    fun keepsMarkdownIndentAndOnlyCompleteSupplementaryCharacters() {
+        assertEquals("    code", aiCardExplanation("\r\n    code\n"))
+        val prefix = "x".repeat(ObjectExportBuilder.MAX_TEXT_FIELD - 1)
+        assertEquals(prefix, aiCardExplanation(prefix + "😀"))
+        val exactLimit = prefix.dropLast(1) + "😀"
+        assertEquals(exactLimit, aiCardExplanation(exactLimit + "x"))
+    }
+}

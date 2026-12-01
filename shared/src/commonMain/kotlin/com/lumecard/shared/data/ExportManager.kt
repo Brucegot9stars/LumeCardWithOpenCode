@@ -106,7 +106,6 @@ data class ExportCard(
     val type: String,
     val front: String,
     val back: String,
-    val explanation: String = "",
     val title: String = "",
     val tags: List<String>,
     val media: List<com.lumecard.shared.model.Media> = emptyList(),
@@ -117,7 +116,8 @@ data class ExportCard(
     val nextReviewAt: String? = null,
     val version: Long = 1,
     val deletedAt: String? = null,
-    val syncedAt: String? = null
+    val syncedAt: String? = null,
+    val explanation: String = "",
 )
 
 @Serializable

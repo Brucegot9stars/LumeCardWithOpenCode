@@ -162,29 +162,22 @@ actual fun upgradeToFts5(driver: app.cash.sqldelight.db.SqlDriver) {
     }
 }
 
-/**
- * Manual migration fallback when SQLDelight Schema.migrate() fails.
- * Tries each ALTER TABLE; "duplicate column name" means already applied (skip).
- */
+/** Recover older databases where an additive migration ran before user_version was recorded. */
 private fun applyKnownMigrations(driver: SqlDriver, from: Long, to: Long) {
-    check(to <= 4L) { "No manual migration available for schema version $to" }
-    // target version -> (table, column, SQL). Keeping the table/column next to the SQL avoids the
-    // old if/else chain silently applying v3's column to v4's table when a new migration is added.
-    val migrations = listOf(
-        2L to Triple("Card", "title", "ALTER TABLE Card ADD COLUMN title TEXT"),
-        3L to Triple("KnowledgeBase", "icon", "ALTER TABLE KnowledgeBase ADD COLUMN icon TEXT DEFAULT '📁'"),
-        4L to Triple("Card", "explanation", "ALTER TABLE Card ADD COLUMN explanation TEXT NOT NULL DEFAULT ''"),
-    )
-    for ((targetVer, migration) in migrations) {
-        if (targetVer <= from || targetVer > to) continue
-        val (table, column, sql) = migration
+    for (targetVer in (from + 1)..to) {
+        val (table, column) = when (targetVer) {
+            2L -> "Card" to "title"
+            3L -> "KnowledgeBase" to "icon"
+            4L -> "Card" to "explanation"
+            else -> error("No fallback migration for schema version $targetVer")
+        }
         val columns = driver.executeQuery(null, "PRAGMA table_info($table)", { cursor ->
             val names = mutableSetOf<String>()
             while (cursor.next().value) names.add(checkNotNull(cursor.getString(1)))
             QueryResult.Value(names)
         }, 0, null).value
         if (column !in columns) {
-            driver.execute(null, sql, 0, null)
+            LumeCardDatabase.Schema.migrate(driver, targetVer - 1, targetVer)
             log("Manual migration → v$targetVer: applied")
         }
     }

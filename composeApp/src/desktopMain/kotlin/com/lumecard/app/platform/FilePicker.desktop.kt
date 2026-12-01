@@ -97,7 +97,7 @@ actual fun readFileContent(path: String): String? {
         val name = file.name.lowercase()
         val binaryExtensions = setOf("docx", "doc", "pdf", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "exe", "dll", "so", "dylib", "bin", "dat")
         if (binaryExtensions.any { name.endsWith(it) }) return null
-        if (file.length() > 64L * 1024 * 1024) return null
+        if (file.length() > MAX_TEXT_FILE_BYTES) return null
         file.readText()
     } catch (e: Exception) {
         null

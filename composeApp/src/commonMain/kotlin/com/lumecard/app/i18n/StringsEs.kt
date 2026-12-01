@@ -140,6 +140,7 @@ object EsStrings : I18nStrings {
     override val cardAnswerLabel = "Respuesta:"
     override val cardExplanation = "Explicación (opcional)"
     override val cardExplanationHint = "Se guarda aparte para no mezclarla con las opciones."
+    override fun cardExplanationTooLong(limit: Int) = "Acorta la explicación a un máximo de $limit unidades UTF-16."
     override val cardFrontLabel = "Anverso (pregunta)"
     override val cardBackLabel = "Reverso (respuesta)"
     override val cardTitle = "Título"

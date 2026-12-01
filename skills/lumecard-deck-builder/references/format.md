@@ -1,9 +1,10 @@
-# LumeCard content contract (skill 0.4.6; serialization unchanged since 0.1.0)
+# LumeCard content contract (skill 0.4.6)
 
-Audited against LumeCardWithOpenCode commit `1cc6e56` and re-verified against the archive
+Audited against LumeCardWithOpenCode commit `ed6feb7` and re-verified against the archive
 export/import rework (app 0.27.0, branch `feat/card-image-support`, 2026-11-23) plus the
-skill-side archive writer (0.4.4); verify with Git history if the app changes. Export
-version `1.0.0`, schema `1`.
+skill-side archive writer (0.4.4) and the optional card `explanation` field (0.4.6); verify
+with Git history if the app changes. Export version `1.0.0`, schema `1`. Optional fields are
+additive-only: they carry defaults, so an older app drops them on read rather than failing.
 Evidence: `shared/src/commonMain/kotlin/com/lumecard/shared/data/ExportManager.kt`
 (`ShareExport`, `ExportKnowledgeBase`, `ExportDeck`, `ExportCard`, `importData`);
 `shared/src/commonMain/kotlin/com/lumecard/shared/model/Models.kt` (`Card`, `Media`);
@@ -187,7 +188,7 @@ and at most nine fractional-second digits — the app parses them with `Instant.
 rejects more. `description` on a deck is required by serialization even when null; `tags`
 is required on cards. `title` is an optional card string (up to 200 characters) shown in the
 card list; omit it or use `""` when absent. `explanation` is an optional card string shown below
-the answer on the study screen; for `MULTIPLE_CHOICE` it is the only safe place for an explanation
+the answer on the study screen, limited to 100,000 UTF-16 code units. For `MULTIPLE_CHOICE` it is the only safe place for an explanation
 because every line of `back` is parsed as an option. CLOZE cards may carry `back: ""` because the app
 derives both faces from `front`.
 Metadata is `Map<String,String>`: booleans and font size MUST be strings in output.

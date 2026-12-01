@@ -52,8 +52,6 @@ data class Card(
     val type: CardType,
     val front: String,
     val back: String,
-    /** Optional answer explanation, kept separate so MULTIPLE_CHOICE option lines stay intact. */
-    val explanation: String = "",
     val title: String = "",
     val tags: List<String> = emptyList(),
     val media: List<Media> = emptyList(),
@@ -64,8 +62,14 @@ data class Card(
     val nextReviewAt: Instant? = null,
     val version: Long = 1,
     val deletedAt: Instant? = null,
-    val syncedAt: Instant? = null
+    val syncedAt: Instant? = null,
+    /** Optional answer explanation, kept separate so MULTIPLE_CHOICE option lines stay intact. */
+    val explanation: String = "",
 )
+
+/** Preserve Markdown indentation and trailing spaces when editing or generating an explanation. */
+fun normalizeCardExplanation(text: String): String =
+    if (text.isBlank()) "" else text.trim('\r', '\n')
 
 @Serializable
 enum class CardType {

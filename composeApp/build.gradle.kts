@@ -94,6 +94,9 @@ kotlin {
                 implementation(Dependencies.slf4jNop)
             }
         }
+        val desktopTest by getting {
+            dependencies { runtimeOnly(compose.desktop.currentOs) }
+        }
     }
 }
 

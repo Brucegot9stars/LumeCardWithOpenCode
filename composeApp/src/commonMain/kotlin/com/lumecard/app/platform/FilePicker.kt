@@ -1,5 +1,7 @@
 package com.lumecard.app.platform
 
+internal const val MAX_TEXT_FILE_BYTES = 64L * 1024 * 1024
+
 expect suspend fun pickSaveFile(
     suggestedName: String,
     mimeType: String = "*/*"

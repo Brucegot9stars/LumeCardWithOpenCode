@@ -140,6 +140,7 @@ object EnStrings : I18nStrings {
     override val cardAnswerLabel = "Answer:"
     override val cardExplanation = "Explanation (optional)"
     override val cardExplanationHint = "Stored separately so choice options stay valid."
+    override fun cardExplanationTooLong(limit: Int) = "Shorten the explanation to $limit UTF-16 code units or fewer."
     override val cardFrontLabel = "Front (Question)"
     override val cardBackLabel = "Back (Answer)"
     override val cardTitle = "Title"

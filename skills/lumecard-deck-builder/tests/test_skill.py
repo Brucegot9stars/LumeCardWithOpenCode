@@ -131,6 +131,43 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(data["cards"][0]["title"], "我的卡片标题")
         builder.validate(data)
 
+    def test_plan_explanation_is_carried_and_keeps_markdown_indent(self):
+        # Choice cards parse every `back` line as an option, so an explanation must travel in its
+        # own field. Only surrounding newlines are trimmed: a full strip() would break the
+        # four-space indent of a markdown code block, and explanations may be markdown.
+        plan = copy.deepcopy(self.plan)
+        cards = plan["knowledgeBases"][0]["decks"][0]["cards"]
+        cards[0]["explanation"] = "\n\n只有只读视图是承诺，底层集合仍可能改变。\n\n"
+        cards[1]["explanation"] = "\r\n    val x = 1\n"
+        cards[2]["explanation"] = " \t\r\n "
+        data = builder.build(plan)
+        self.assertEqual(data["cards"][0]["explanation"], "只有只读视图是承诺，底层集合仍可能改变。")
+        self.assertEqual(data["cards"][1]["explanation"], "    val x = 1")
+        self.assertEqual(data["cards"][2]["explanation"], "")
+        builder.validate(data)
+
+    def test_explanation_type_and_length_are_validated(self):
+        typed = copy.deepcopy(self.data)
+        typed["cards"][0]["explanation"] = 123
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            builder.validate(typed)
+        oversized = copy.deepcopy(self.data)
+        oversized["cards"][0]["explanation"] = "x" * 100001
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            builder.validate(oversized)
+
+    def test_explanation_length_uses_the_apps_utf16_units(self):
+        card = self.plan["knowledgeBases"][0]["decks"][0]["cards"][0]
+        card["explanation"] = "😀" * 50000
+        boundary = builder.build(self.plan)
+        self.assertEqual(boundary["cards"][0]["explanation"], card["explanation"])
+        card["explanation"] += "x"
+        boundary["cards"][0]["explanation"] = card["explanation"]
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            builder.validate(boundary)
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            builder.build(self.plan)
+
     def test_cloze_back_may_be_empty_but_must_exist(self):
         # The CLOZE renderer derives both faces from front; the app's own demo cards and exports
         # write back="". Omitting the key entirely still breaks the export model.
@@ -1550,8 +1587,8 @@ class StructureTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             cases = builder.load(Path(tmp) / "manifest.json")["cases"]
-            self.assertEqual(len(cases), 11)
-            self.assertEqual(sum(case["accepted"] for case in cases), 4)
+            self.assertEqual(len(cases), 12)
+            self.assertEqual(sum(case["accepted"] for case in cases), 5)
             for case in cases:
                 data = builder.load(Path(tmp) / case["file"])
                 if case["accepted"]:

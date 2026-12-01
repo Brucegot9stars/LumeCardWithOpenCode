@@ -8,6 +8,7 @@ import com.lumecard.shared.model.Deck
 import com.lumecard.shared.model.KnowledgeBase
 import com.lumecard.shared.model.Media
 import com.lumecard.shared.model.MediaType
+import com.lumecard.shared.model.normalizeCardExplanation
 import com.lumecard.shared.repository.CardRepository
 import com.lumecard.shared.repository.DeckRepository
 import com.lumecard.shared.repository.KnowledgeBaseRepository
@@ -273,6 +274,7 @@ class AiCardGenerator(
                 type = cardType,
                 front = item.front,
                 back = item.back,
+                explanation = aiCardExplanation(item.explanation.orEmpty()),
                 title = item.title,
                 tags = item.tags,
                 media = media,
@@ -382,4 +384,13 @@ class AiCardGenerator(
             suffix++
         }
     }
+}
+
+internal fun aiCardExplanation(text: String): String {
+    val normalized = normalizeCardExplanation(text)
+    val limit = ObjectExportBuilder.MAX_TEXT_FIELD
+    if (normalized.length <= limit) return normalized
+    // A supplementary code point occupies two UTF-16 units.
+    val splitsPair = normalized[limit - 1].isHighSurrogate() && normalized[limit].isLowSurrogate()
+    return normalized.take(if (splitsPair) limit - 1 else limit)
 }

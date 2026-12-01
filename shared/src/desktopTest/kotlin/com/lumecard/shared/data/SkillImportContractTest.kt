@@ -43,6 +43,15 @@ class SkillImportContractTest {
                 val choice = data.cards.single { it.type == "MULTIPLE_CHOICE" }
                 val options = choice.back.split("\n").filter { it.isNotBlank() }
                 assertTrue(options.size >= 2 && options.any { it.startsWith("+") }, name)
+                val sourceChoice = Json.parseToJsonElement(source).jsonObject.getValue("cards").jsonArray
+                    .single { it.jsonObject.getValue("type").jsonPrimitive.content == "MULTIPLE_CHOICE" }.jsonObject
+                val expectedExplanation = sourceChoice["explanation"]?.jsonPrimitive?.content.orEmpty()
+                val expectedBack = sourceChoice.getValue("back").jsonPrimitive.content
+                if (name == "explanation_choice.json") assertTrue(expectedExplanation.isNotBlank(), name)
+                for (importedChoice in listOf(choice, shared.cards.single { it.type == "MULTIPLE_CHOICE" })) {
+                    assertEquals(expectedExplanation, importedChoice.explanation, name)
+                    assertEquals(expectedBack, importedChoice.back, name)
+                }
                 assertImageCardsPreserved(data.cards, name)
                 assertImageCardsPreserved(shared.cards, name)
             } else {
@@ -64,7 +73,7 @@ class SkillImportContractTest {
         }
         assertTrue(imageCards.any { card -> card.media.any { it.caption.isNotBlank() } }, name)
         // The image_alignment fixture sets end/no-compress; the importer must not normalise it away.
-        if (name == "image_alignment") {
+        if (name == "image_alignment.json") {
             val media = imageCards.first().media.first()
             assertEquals("end", media.alignment, name)
             assertFalse(media.compress, name)

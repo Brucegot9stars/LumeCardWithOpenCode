@@ -11,7 +11,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** Matches the desktop reader; large enough for a 100k-card export, small enough to stay safe. */
-private const val MAX_TEXT_BYTES = 64L * 1024 * 1024
 
 object FilePickerState {
     var activity: android.app.Activity? = null
@@ -113,7 +112,7 @@ actual fun readFileContent(path: String): String? {
             context.contentResolver.openInputStream(uri)?.use { stream -> readBounded(stream) }
         } else {
             val file = java.io.File(path)
-            if (!file.exists() || file.length() > MAX_TEXT_BYTES) null else file.readText(Charsets.UTF_8)
+            if (!file.exists() || file.length() > MAX_TEXT_FILE_BYTES) null else file.readText(Charsets.UTF_8)
         }
     } catch (e: Exception) {
         null
@@ -132,7 +131,7 @@ private fun readBounded(stream: java.io.InputStream): String? {
         val read = stream.read(buffer)
         if (read < 0) break
         total += read
-        if (total > MAX_TEXT_BYTES) return null
+        if (total > MAX_TEXT_FILE_BYTES) return null
         out.write(buffer, 0, read)
     }
     return out.toString("UTF-8")

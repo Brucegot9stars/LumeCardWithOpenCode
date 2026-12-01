@@ -1,6 +1,7 @@
 package com.lumecard.app.data
 
 import com.lumecard.app.platform.listZipArchive
+import com.lumecard.app.platform.MAX_TEXT_FILE_BYTES
 import com.lumecard.app.platform.readZipArchiveEntry
 import com.lumecard.app.platform.writeZipArchive
 import com.lumecard.shared.data.MediaPathRules
@@ -39,7 +40,30 @@ object LumecardArchive {
      * base is single-digit megabytes; 64 MB leaves two orders of magnitude of headroom while
      * keeping the decoded string bounded.
      */
-    private const val MAX_MANIFEST_BYTES = 64L * 1024 * 1024
+    private const val MAX_MANIFEST_BYTES = MAX_TEXT_FILE_BYTES
+
+    internal fun manifestFitsImportLimit(json: String, maxBytes: Long = MAX_MANIFEST_BYTES): Boolean {
+        if (json.length > maxBytes) return false
+        if (json.length * 3L <= maxBytes) return true
+
+        var byteCount = 0L
+        var index = 0
+        while (index < json.length) {
+            val char = json[index++]
+            byteCount += when {
+                char.code < 0x80 -> 1
+                char.code < 0x800 -> 2
+                char.isHighSurrogate() && index < json.length && json[index].isLowSurrogate() -> {
+                    index++
+                    4
+                }
+                char.isSurrogate() -> 1
+                else -> 3
+            }
+            if (byteCount > maxBytes) return false
+        }
+        return true
+    }
 
     /** Cap for diagnostic `readMedia()` calls. The import path uses 64 MB per file / 1 GB total in `ExportArchiveService`. */
     const val MAX_MEDIA_BYTES = 512L * 1024 * 1024

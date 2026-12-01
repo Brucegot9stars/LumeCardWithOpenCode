@@ -100,6 +100,36 @@ class DatabaseInitializationTest {
     }
 
     @Test
+    fun versionThreeUpgradeAddsExplanationWithoutTouchingExistingCards() = verifyExplanationUpgrade(3)
+
+    @Test
+    fun partiallyAppliedMigrationsStillAddExplanation() = verifyExplanationUpgrade(1)
+
+    private fun verifyExplanationUpgrade(recordedVersion: Long) = inMemory { driver ->
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0, null)
+        LumeCardDatabase.Schema.create(driver)
+        val queries = LumeCardDatabase(driver).lumeCardDatabaseQueries
+        val date = "2026-11-26T00:00:00Z"
+        driver.execute(null, "ALTER TABLE Card DROP COLUMN explanation", 0, null)
+        queries.insertKnowledgeBase("kb", "KB", null, null, date, date, 1, null, null)
+        queries.insertDeck("deck", "kb", "Deck", null, null, null, null, date, date, 1, null, null)
+        driver.execute(null, """
+            INSERT INTO Card(id, deck_id, type, title, front, back, created_at, updated_at)
+            VALUES ('card-1', 'deck', 'BASIC', 'Title', 'Q', 'A', '$date', '$date')
+        """.trimIndent(), 0, null)
+        driver.execute(null, "PRAGMA user_version = $recordedVersion", 0, null)
+        initializeDesktopSchema(driver)
+        assertTrue("explanation" in columns(driver, "Card"))
+        assertEquals(LumeCardDatabase.Schema.version, version(driver))
+        // Existing rows keep working and read back an empty explanation rather than null.
+        val card = queries.selectCardById("card-1").executeAsOne()
+        assertEquals("Title", card.title)
+        assertEquals("Q", card.front)
+        assertEquals("A", card.back)
+        assertEquals("", card.explanation)
+    }
+
+    @Test
     fun failedMigrationRollsBackColumnsAndVersion() = inMemory { driver ->
         LumeCardDatabase.Schema.create(driver)
         driver.execute(null, "ALTER TABLE Card DROP COLUMN title", 0, null)

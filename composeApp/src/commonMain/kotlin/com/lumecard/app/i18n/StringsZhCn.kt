@@ -140,6 +140,7 @@ object ZhCnStrings : I18nStrings {
     override val cardAnswerLabel = "答案："
     override val cardExplanation = "解析（可选）"
     override val cardExplanationHint = "选择题的解析单独保存，不会混入答案选项。"
+    override fun cardExplanationTooLong(limit: Int) = "请将解析缩短至 ${limit} 个 UTF-16 编码单元以内。"
     override val cardFrontLabel = "正面（问题）"
     override val cardBackLabel = "背面（答案）"
     override val cardTitle = "标题"

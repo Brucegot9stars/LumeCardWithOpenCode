@@ -106,7 +106,7 @@ class ObjectImportServiceTest {
         // knowledge base it is creating, which by definition is not in the pre-insert snapshot.
         val kbs = listOf(kb("k1", "Imported"))
         val decks = listOf(deck("d1", "k1", "Root"), deck("d2", "k1", "Child", "d1"))
-        val cards = listOf(card("c1", "d1", "Q1", "A1"), card("c2", "d2", "Q2", "A2"))
+        val cards = listOf(card("c1", "d1", "Q1", "A1").copy(explanation = "Reason"), card("c2", "d2", "Q2", "A2"))
         val built = export(ObjectType.KNOWLEDGE_BASE, listOf("k1"), kbs, decks, cards)
 
         val plan = (service.plan(built, ObjectImportRequest()) as ObjectImportPlanResult.Success).plan
@@ -118,7 +118,9 @@ class ObjectImportServiceTest {
         val queries = db.lumeCardDatabaseQueries
         assertTrue(queries.selectAllKnowledgeBases().executeAsList().any { it.name == "Imported" })
         val fixtureCards = setOf("card-old", "card-child")
-        assertEquals(2, queries.selectAllCards().executeAsList().count { it.id !in fixtureCards })
+        val imported = queries.selectAllCards().executeAsList().filter { it.id !in fixtureCards }
+        assertEquals(2, imported.size)
+        assertEquals("Reason", imported.single { it.front == "Q1" }.explanation)
     }
 
     @Test

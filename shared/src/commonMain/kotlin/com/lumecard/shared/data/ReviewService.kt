@@ -116,7 +116,7 @@ class ReviewService(private val database: LumeCardDatabase, fsrs: FSRSAlgorithm)
         val plans = queries.selectAllLearningPlans().executeAsList()
             .filter { planId == null || it.id == planId }
         if (plans.isEmpty()) return
-        val cards = queries.selectAllCards().executeAsList().map { PlanCardRef(it.id, it.deck_id) }
+        val cards = queries.selectLiveCardDeckIds(::PlanCardRef).executeAsList()
         val decks = queries.selectAllDecks().executeAsList().map { PlanDeckRef(it.id, it.knowledge_base_id) }
         // Built once for the whole batch. `LearningPlanCardResolver.cardIds` used to rebuild this
         // map per plan, which made every review write O(plans × decks) at the 20 000-deck cap.

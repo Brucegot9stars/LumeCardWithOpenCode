@@ -10,7 +10,6 @@ import com.lumecard.shared.model.MediaType
 import kotlin.time.Clock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import com.lumecard.shared.database.Card as CardRow
 
 /**
  * Database side of a scoped import.
@@ -47,13 +46,13 @@ class ObjectImportService(
                 icon = it.icon ?: "\uD83D\uDCDA", parentId = it.parent_id,
             )
         }
-        val cards = queries.selectAllCards().executeAsList().map {
+        val cards = queries.selectCardIdentitiesForImport { id, deckId, type, title, front, back ->
             Card(
-                id = it.id, deckId = it.deck_id,
-                type = CardType.entries.firstOrNull { t -> t.name == it.type } ?: CardType.BASIC,
-                front = it.front, back = it.back, title = it.title ?: "",
+                id = id, deckId = deckId,
+                type = CardType.entries.firstOrNull { it.name == type } ?: CardType.BASIC,
+                front = front, back = back, title = title.orEmpty(),
             )
-        }
+        }.executeAsList()
         return ObjectImportContext(kbs, decks, cards)
     }
 
@@ -99,7 +98,6 @@ class ObjectImportService(
     ): ObjectImportResult =
         database.transactionWithResult(noEnclosing = true) {
             val liveDecks = queries.selectAllDecks().executeAsList()
-            val liveCards = queries.selectAllCards().executeAsList()
             val now = Clock.System.now().toString()
             val deletedCardIds = LinkedHashSet<String>()
             val deletedDeckIds = LinkedHashSet<String>()
@@ -149,7 +147,9 @@ class ObjectImportService(
             deletedDeckIds += deckSeeds
 
             if (deletedDeckIds.isNotEmpty()) {
-                liveCards.forEach { if (it.deck_id in deletedDeckIds) deletedCardIds += it.id }
+                queries.selectLiveCardDeckIds().executeAsList().forEach {
+                    if (it.deck_id in deletedDeckIds) deletedCardIds += it.id
+                }
             }
 
             // Explicit duplicate-card seeds (OVERWRITE policy).
@@ -225,7 +225,7 @@ class ObjectImportService(
                 // media column is deliberately retained so a later sync can restore the card, and
                 // deleting the file now would break that restore. Only rows with no reference in
                 // any live *or* deleted card are truly ours to clean up.
-                val afterRefs = LinkedHashSet(refsOfRows(queries.selectBackupCards().executeAsList()))
+                val afterRefs = LinkedHashSet(refsOfRows(queries.selectReferencedCardMedia().executeAsList()))
                 afterRefs += refsOfCards(plan.cards)
                 // Compared case-insensitively: `abc.png` and `ABC.png` are one file on Windows.
                 val afterKeys = afterRefs.mapTo(mutableSetOf()) { it.lowercase() }
@@ -248,11 +248,11 @@ class ObjectImportService(
      * Media-root-relative paths referenced by the given rows.
      * Mirrors `LumecardArchive.isArchivableMediaPath` (shared cannot depend on composeApp).
      */
-    private fun refsOfRows(rows: List<CardRow>): Set<String> {
+    private fun refsOfRows(mediaColumns: List<String>): Set<String> {
         val paths = LinkedHashSet<String>()
-        rows.forEach { row ->
+        mediaColumns.forEach { encoded ->
             val media: List<Media> = try {
-                lenientJson.decodeFromString(row.media ?: "[]")
+                lenientJson.decodeFromString(encoded)
             } catch (_: Exception) {
                 emptyList()
             }

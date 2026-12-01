@@ -217,6 +217,10 @@ object ObjectExportBuilder {
             payloadCardIds.size > MAX_CARDS
         ) return ObjectBuildResult.Failure(ObjectTransferError.PAYLOAD_TOO_LARGE)
 
+        val payloadCards = payloadCardIds.mapNotNull { cardsById[it] }
+        if (payloadCards.any { exceedsTextLimit(it.front, it.back, it.explanation) }) {
+            return ObjectBuildResult.Failure(ObjectTransferError.PAYLOAD_TOO_LARGE)
+        }
         val objectName = displayName(type, survivingRoots, kbsById, decksById, cardsById)
         val export = ObjectExport(
             exportDate = exportDate,
@@ -232,7 +236,7 @@ object ObjectExportBuilder {
                     } else exported
                 }
             },
-            cards = payloadCardIds.mapNotNull { cardsById[it]?.toExport() },
+            cards = payloadCards.map { it.toExport() },
             objectScope = ObjectScope(
                 objectType = type.wire,
                 rootIds = survivingRoots,
@@ -242,8 +246,11 @@ object ObjectExportBuilder {
                 objectName = objectName,
             ),
         )
-        return ObjectBuildResult.Success(ObjectExportData(export, payloadCardIds.mapNotNull { cardsById[it] }))
+        return ObjectBuildResult.Success(ObjectExportData(export, payloadCards))
     }
+
+    private fun exceedsTextLimit(front: String, back: String, explanation: String): Boolean =
+        front.length > MAX_TEXT_FIELD || back.length > MAX_TEXT_FIELD || explanation.length > MAX_TEXT_FIELD
 
     /**
      * Validate a decoded file before any database work. Runs on the whole payload (containers
@@ -308,7 +315,7 @@ object ObjectExportBuilder {
             }
         }
         export.cards.forEach {
-            if (it.front.length > MAX_TEXT_FIELD || it.back.length > MAX_TEXT_FIELD ||
+            if (exceedsTextLimit(it.front, it.back, it.explanation) ||
                 it.title.length > MAX_NAME_FIELD || it.tags.size > MAX_TAGS ||
                 it.tags.any { tag -> tag.length > MAX_NAME_FIELD }
             ) {

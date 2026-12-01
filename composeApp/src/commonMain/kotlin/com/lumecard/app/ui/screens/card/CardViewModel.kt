@@ -9,7 +9,9 @@ import com.lumecard.app.platform.MEDIA_TARGET_KEY
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
 import com.lumecard.shared.model.Media
+import com.lumecard.shared.model.normalizeCardExplanation
 import com.lumecard.shared.data.generateId
+import com.lumecard.shared.data.ObjectExportBuilder
 import com.lumecard.shared.repository.CardRepository
 import com.lumecard.shared.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
+
+internal fun hasRequiredCardContent(type: CardType, front: String, back: String): Boolean =
+    front.isNotBlank() && (type == CardType.CLOZE || back.isNotBlank())
+
+/** Preserve existing content verbatim when editing another field on an imported card. */
+internal fun explanationForSave(draft: String, original: String? = null): String? {
+    if (draft == original) return draft
+    return normalizeCardExplanation(draft).takeIf { it.length <= ObjectExportBuilder.MAX_TEXT_FIELD }
+}
 
 @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 class CardViewModel(
@@ -107,7 +118,8 @@ class CardViewModel(
         mediaTarget: String = "both",
         onComplete: (() -> Unit)? = null,
     ) {
-        if (front.isBlank() || back.isBlank()) return
+        if (!hasRequiredCardContent(type, front, back)) return
+        val savedExplanation = explanationForSave(explanation) ?: return
 
         screenModelScope.launch {
             val card = Card(
@@ -116,7 +128,7 @@ class CardViewModel(
                 type = type,
                 front = front,
                 back = back,
-                explanation = explanation.trim(),
+                explanation = savedExplanation,
                 title = title,
                 tags = tags,
                 media = media,
@@ -149,6 +161,7 @@ class CardViewModel(
         mediaTarget: String = card.metadata[MEDIA_TARGET_KEY] ?: "both",
         onComplete: (() -> Unit)? = null,
     ) {
+        val savedExplanation = explanationForSave(explanation, card.explanation) ?: return
         screenModelScope.launch {
             val metadata = card.metadata.toMutableMap().apply {
                 if (horizontalCenter) put("hcenter", "true") else remove("hcenter")
@@ -160,7 +173,7 @@ class CardViewModel(
             val updated = card.copy(
                 front = front,
                 back = back,
-                explanation = explanation.trim(),
+                explanation = savedExplanation,
                 title = title,
                 type = type,
                 tags = tags,

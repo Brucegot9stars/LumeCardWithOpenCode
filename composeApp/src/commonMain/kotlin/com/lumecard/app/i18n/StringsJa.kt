@@ -140,6 +140,7 @@ object JaStrings : I18nStrings {
     override val cardAnswerLabel = "答え："
     override val cardExplanation = "解説（任意）"
     override val cardExplanationHint = "選択肢に混ざらず、解説を別に保存します。"
+    override fun cardExplanationTooLong(limit: Int) = "解説は UTF-16 で ${limit} コード単位以内に短くしてください。"
     override val cardFrontLabel = "表面（問題）"
     override val cardBackLabel = "裏面（答え）"
     override val cardTitle = "タイトル"

@@ -551,8 +551,13 @@ def build(plan, sources=None):
             for card_index, card in enumerate(objects(deck.get("cards"), deck_where + ".cards")):
                 card_where = "%s.cards[%d]" % (deck_where, card_index)
                 front, back, kind = card_content(card, card_where)
+                # Optional, same shape as `title`: a plan may omit it. Only leading/trailing
+                # *newlines* are dropped — a full strip() would eat the four-space indent that
+                # makes a markdown code block a code block, and the explanation can be markdown.
                 explanation = card.get("explanation", "")
-                require(isinstance(explanation, str), card_where + ".explanation: expected text")
+                require(isinstance(explanation, str),
+                        card_where + ".explanation: expected text")
+                explanation = "" if explanation.isspace() else explanation.strip("\n\r")
                 tags = card.get("tags", [])
                 require(isinstance(tags, list) and all(isinstance(x, str) for x in tags),
                         card_where + ".tags: expected string array")
@@ -626,7 +631,11 @@ def validate(data):
         if card["type"] != "CLOZE":
             text(card.get("back"), where + ".back")
         require(isinstance(card.get("title", ""), str), where + ".title: expected text")
+        # Mirrors the app's MAX_TEXT_FIELD: an oversized value is persisted and re-rendered on
+        # every answer, so it must fail at build time rather than after import.
         require(isinstance(card.get("explanation", ""), str), where + ".explanation: expected text")
+        require(utf16_len(card.get("explanation", "")) <= 100000,
+                where + ".explanation: expected at most 100000 UTF-16 code units")
         card_content(card, where)
         if card["type"] == "MULTIPLE_CHOICE":
             choice_lines(card["back"], where + ".back")

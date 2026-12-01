@@ -25,6 +25,8 @@ import com.lumecard.app.font.FontRegistry
 import com.lumecard.app.font.FontSpec
 import com.lumecard.app.ui.components.RichTextCardEditor
 import com.lumecard.app.ui.components.MarkdownText
+import com.lumecard.app.ui.screens.study.CardExplanation
+import com.lumecard.shared.data.ObjectExportBuilder
 import com.lumecard.app.platform.MEDIA_TARGET_KEY
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
@@ -59,6 +61,9 @@ class CreateCardScreen(
         var front by remember(editCard) { mutableStateOf(editCard?.front ?: "") }
         var back by remember(editCard) { mutableStateOf(editCard?.back ?: "") }
         var explanation by remember(editCard) { mutableStateOf(editCard?.explanation ?: "") }
+        val savedExplanation = remember(explanation, editCard) {
+            explanationForSave(explanation, editCard?.explanation)
+        }
         var cardType by remember(editCard) { mutableStateOf(editCard?.type ?: CardType.BASIC) }
         var tags by remember(editCard) { mutableStateOf(editCard?.tags?.joinToString(", ") ?: "") }
         var horizontalCenter by remember(editCard) { mutableStateOf(editCard?.metadata?.get("hcenter")?.toBoolean() ?: false) }
@@ -123,7 +128,7 @@ class CreateCardScreen(
                                     )
                                 }
                             },
-                            enabled = front.isNotBlank() && back.isNotBlank()
+                            enabled = savedExplanation != null && hasRequiredCardContent(cardType, front, back)
                         ) {
                             Icon(Icons.Default.Check, contentDescription = strings.actionSave)
                         }
@@ -193,8 +198,15 @@ class CreateCardScreen(
                     onValueChange = { explanation = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                     label = { Text(strings.cardExplanation) },
-                    placeholder = { Text(strings.cardExplanation) },
-                    supportingText = { Text(strings.cardExplanationHint) },
+                    isError = savedExplanation == null,
+                    supportingText = {
+                        val hint = if (savedExplanation == null) {
+                            strings.cardExplanationTooLong(ObjectExportBuilder.MAX_TEXT_FIELD)
+                        } else {
+                            strings.cardExplanationHint
+                        }
+                        Text(hint)
+                    },
                 )
 
                 OutlinedTextField(
@@ -225,11 +237,14 @@ class CreateCardScreen(
                                 Text(strings.cardAnswerLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 CardPreviewContent(text = back, cardType = cardType, fontSize = fontSize)
                             }
-                            if (explanation.isNotBlank()) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                                Text(strings.cardExplanation, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(explanation, modifier = Modifier.fillMaxWidth(), fontSize = fontSize.sp)
-                            }
+                            CardExplanation(
+                                explanation = savedExplanation.orEmpty(),
+                                type = cardType,
+                                label = strings.studyExplanation,
+                                horizontalCenter = horizontalCenter && cardType in setOf(CardType.BASIC, CardType.REVERSED, CardType.RICH_TEXT),
+                                fontSize = fontSize,
+                                fontFamily = fontFamily.takeIf { it.isNotBlank() }?.let(FontRegistry::resolveFontFamily),
+                            )
                         }
                     }
                 }

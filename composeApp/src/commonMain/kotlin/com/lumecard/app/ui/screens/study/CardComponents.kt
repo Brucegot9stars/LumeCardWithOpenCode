@@ -3,6 +3,8 @@ package com.lumecard.app.ui.screens.study
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.*
@@ -12,10 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -23,6 +28,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumecard.app.i18n.I18nManager
+import com.lumecard.app.font.FontRegistry
 import com.lumecard.app.i18n.I18nStrings
 import com.lumecard.app.platform.ImageRef
 import com.lumecard.app.ui.components.MarkdownText
@@ -44,19 +50,32 @@ internal fun CardContent(
     fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
     onConfirmChoice: (() -> Unit)? = null,
     onImageViewerChanged: (Boolean) -> Unit = {},
+    viewportHeightPx: Float = 0f,
 ) {
     val strings = koinInject<I18nManager>().strings
     // Viewer state lives here, outside key(card.id)/FlipCard, so it survives card flips and
     // recomposition. The Dialog is an independent layer and never enters the 3D/mirror subtree.
     var viewerTarget by remember(card.id) { mutableStateOf<Pair<ImageRef, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
     LaunchedEffect(viewerTarget) { onImageViewerChanged(viewerTarget != null) }
+    var selectedOptions by remember(card.id, card.back) { mutableStateOf(emptySet<Int>()) }
+    val front: @Composable (Boolean) -> Unit = { readOnly ->
+        CardFace(
+            card, showBack = false,
+            onConfirmChoice = if (readOnly) null else onConfirmChoice,
+            horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily,
+            selectedOptions = selectedOptions,
+            onToggleChoice = { index ->
+                selectedOptions = if (index in selectedOptions) selectedOptions - index else selectedOptions + index
+            },
+        )
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         when (displayMode) {
             AnswerDisplayMode.FLIP -> {
                 key(card.id) {
                     FlipCard(
                         isFlipped = isFlipped,
-                        front = { CardFace(card, showBack = false, onConfirmChoice = onConfirmChoice, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily) },
+                        front = { front(false) },
                         back = { CardFace(card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily) }
                     )
                 }
@@ -89,10 +108,19 @@ internal fun CardContent(
                         shape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
                     ) {
-                        CardFace(card, showBack = false, onConfirmChoice = onConfirmChoice, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily)
+                        front(true)
                     }
                     Spacer(Modifier.height(16.dp))
+                    val answerHeading = remember(card.id) { BringIntoViewRequester() }
+                    var headingPlaced by remember(card.id) { mutableStateOf(false) }
+                    if (headingPlaced && viewportHeightPx > 0f) {
+                        LaunchedEffect(answerHeading) {
+                            // Include the following answer so a long question scrolls past the heading.
+                            answerHeading.bringIntoView(Rect(0f, 0f, 1f, viewportHeightPx))
+                        }
+                    }
                     Surface(
+                        modifier = Modifier.bringIntoViewRequester(answerHeading).onPlaced { headingPlaced = true },
                         shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                     ) {
@@ -118,10 +146,10 @@ internal fun CardContent(
                         shape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f)
                     ) {
-                        CardFace(card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily)
+                        CardFace(card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily, showChoiceQuestion = false)
                     }
                 } else {
-                    CardFace(card, showBack = false, onConfirmChoice = onConfirmChoice, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily)
+                    front(false)
                 }
             }
         }
@@ -187,6 +215,9 @@ internal fun CardFace(
     horizontalCenter: Boolean = false,
     fontSize: Int = 16,
     fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
+    selectedOptions: Set<Int> = emptySet(),
+    onToggleChoice: (Int) -> Unit = {},
+    showChoiceQuestion: Boolean = true,
 ) {
     val clozeRegex = remember { Regex("\\{\\{c\\d+::([^}]+)\\}\\}") }
     val clozeHintRegex = remember { Regex("\\{\\{c\\d+::([^}]+)::([^}]+)\\}\\}") }
@@ -260,24 +291,22 @@ internal fun CardFace(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            question,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                        Spacer(Modifier.height(12.dp))
+                        if (showChoiceQuestion) {
+                            Text(
+                                question,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                         if (!showBack) {
-                            // 以 card.id 为 key：SPLIT 切卡时重置已选项。
-                            var selectedOptions by remember(card.id) { mutableStateOf(setOf<Int>()) }
                             cleanOptions.forEachIndexed { idx, displayOpt ->
                                 val isSelected = idx in selectedOptions
                                 FilterChip(
                                     selected = isSelected,
-                                    onClick = {
-                                        selectedOptions = if (isSelected) selectedOptions - idx
-                                        else selectedOptions + idx
-                                    },
+                                    enabled = onConfirmChoice != null,
+                                    onClick = { onToggleChoice(idx) },
                                     label = { Text(displayOpt) },
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                     colors = FilterChipDefaults.filterChipColors(
@@ -285,13 +314,15 @@ internal fun CardFace(
                                     ),
                                 )
                             }
-                            Spacer(Modifier.height(16.dp))
-                            Button(
-                                onClick = { onConfirmChoice?.invoke() },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                                enabled = selectedOptions.isNotEmpty(),
-                            ) {
-                                Text(strings.studyShowAnswer)
+                            if (onConfirmChoice != null) {
+                                Spacer(Modifier.height(16.dp))
+                                Button(
+                                    onClick = onConfirmChoice,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    enabled = selectedOptions.isNotEmpty(),
+                                ) {
+                                    Text(strings.studyShowAnswer)
+                                }
                             }
                         } else {
                             cleanOptions.forEachIndexed { idx, displayOpt ->
@@ -322,24 +353,59 @@ internal fun CardFace(
                 }
             }
         }
-        // Independent from `back` so MULTIPLE_CHOICE option lines stay intact. Shown on every
-        // card type because the explanation is part of the answer, not another option.
-        if (showBack && card.explanation.isNotBlank()) {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            Text(
-                text = strings.studyExplanation,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = card.explanation,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+        if (showBack) {
+            CardExplanation(card.explanation, card.type, strings.studyExplanation, horizontalCenter, fontSize, fontFamily)
         }
     }
+}
+
+@Composable
+internal fun CardExplanation(
+    explanation: String,
+    type: CardType,
+    label: String,
+    horizontalCenter: Boolean,
+    fontSize: Int,
+    fontFamily: FontFamily?,
+) {
+    if (!remember(explanation) { hasVisibleExplanation(explanation) }) return
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (horizontalCenter) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        val renderAsHtml = type == CardType.RICH_TEXT && remember(explanation) { hasRichExplanationMarkup(explanation) }
+        if (renderAsHtml) {
+            RichTextCardFace(html = explanation, horizontalCenter = horizontalCenter, explanationLabel = label)
+        } else {
+            ExplanationHeading(label)
+            when (type) {
+                CardType.MARKDOWN, CardType.AI_GENERATED -> MarkdownText(
+                    markdown = explanation,
+                    modifier = Modifier.fillMaxWidth(),
+                    center = true,
+                )
+                CardType.MULTIPLE_CHOICE -> Text(
+                    text = explanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                else -> Text(
+                    text = explanation,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = if (horizontalCenter) TextAlign.Center else TextAlign.Start,
+                    fontSize = (fontSize - 2).coerceAtLeast(12).sp,
+                    fontFamily = fontFamily ?: FontRegistry.resolveFontFamily(FontRegistry.defaultFontId),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExplanationHeading(label: String) {
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable
@@ -357,7 +423,7 @@ internal fun cardTypeName(type: CardType): String {
 }
 
 @Composable
-internal fun RichTextCardFace(html: String, horizontalCenter: Boolean = false) {
+internal fun RichTextCardFace(html: String, horizontalCenter: Boolean = false, explanationLabel: String? = null) {
     if (html.isBlank()) return
     // 以 html 为 key：切卡时整段 state 重建，避免复用上一张卡的富文本状态。
     key(html) {
@@ -400,13 +466,16 @@ internal fun RichTextCardFace(html: String, horizontalCenter: Boolean = false) {
                 }
                 builder.toAnnotatedString()
             }
-            BasicText(
-                text = annotated,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    textAlign = if (horizontalCenter) TextAlign.Center else TextAlign.Unspecified
-                ),
-            )
+            if (explanationLabel == null || remember(annotated.text) { hasVisibleExplanation(annotated.text) }) {
+                if (explanationLabel != null) ExplanationHeading(explanationLabel)
+                BasicText(
+                    text = annotated,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        textAlign = if (horizontalCenter) TextAlign.Center else TextAlign.Unspecified
+                    ),
+                )
+            }
         }
     }
 }
@@ -446,3 +515,20 @@ internal fun formatElapsedTime(totalSeconds: Int, strings: I18nStrings): String 
         StringBuilder().append(seconds).append(strings.timeSeconds).toString()
     }
 }
+
+/**
+ * True when the text contains at least one character a reader can actually see. `isNotBlank()`
+ * treats zero-width joiners and similar format characters as content, so text pasted from a web
+ * page can pass that check while rendering as nothing.
+ */
+internal fun hasVisibleExplanation(text: String): Boolean =
+    text.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL }
+
+// The explanation editor accepts plain text even on rich-text cards. Match explicit HTML markup
+// so type parameters such as List<T> and ordinary line breaks keep their literal meaning.
+private val richExplanationMarkup = Regex(
+    """</(?:p|div|span|a|b|strong|i|em|u|s|del|strike|sub|sup|code|pre|h[1-6]|li|ul|ol|blockquote|font|table|tr|td|th|body|html)\s*>|<(?:br|hr|img)(?=[\s/>])[^<>]*>""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun hasRichExplanationMarkup(text: String): Boolean = richExplanationMarkup.containsMatchIn(text)

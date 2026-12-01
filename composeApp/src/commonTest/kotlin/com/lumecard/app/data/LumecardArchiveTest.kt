@@ -17,6 +17,15 @@ import kotlin.time.Instant
  */
 class LumecardArchiveTest {
 
+    @Test
+    fun manifestLimitUsesUtf8Bytes() {
+        for (manifest in listOf("abc", "é漢🧠", "{\"explanation\":\"答案和🧠\"}")) {
+            val size = manifest.encodeToByteArray().size.toLong()
+            assertTrue(LumecardArchive.manifestFitsImportLimit(manifest, size))
+            assertFalse(LumecardArchive.manifestFitsImportLimit(manifest, size - 1))
+        }
+    }
+
     private fun card(vararg filePaths: String, type: MediaType = MediaType.IMAGE): Card {
         val now = Instant.parse("2026-11-20T00:00:00Z")
         return Card(

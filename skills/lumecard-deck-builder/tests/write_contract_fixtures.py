@@ -19,6 +19,9 @@ def write_fixtures(output):
     maximum = copy.deepcopy(valid)
     for collection in ("knowledgeBases", "decks", "cards"):
         maximum[collection][0]["version"] = builder.LONG_MAX
+    # Older skills omitted the optional explanation from every card.
+    for card in maximum["cards"]:
+        card.pop("explanation", None)
     cases.append(("long_max", maximum, True))
 
     def image_card(data):
@@ -47,6 +50,18 @@ def write_fixtures(output):
     image_missing_id = copy.deepcopy(valid)
     del image_card(image_missing_id)["media"][0]["id"]
     cases.append(("image_missing_id", image_missing_id, False))
+
+    # The explanation is optional but must reach the app on a choice card, and must never be
+    # folded into `back` (every back line there is parsed as an option).
+    explained = copy.deepcopy(valid)
+    choice = next(c for c in explained["cards"] if c.get("type") == "MULTIPLE_CHOICE")
+    choice["explanation"] = "    val items = mutableListOf(1)\n\n只读接口允许底层集合继续变化。🧠"
+    cases.append(("explanation_choice", explained, True))
+
+    # No oversized-explanation case here on purpose: the app's share import path (importData)
+    # applies no length caps to any card text field, including front/back. Only the scoped object
+    # transfer path calls ObjectExportBuilder.validate. Asserting rejection on both sides would
+    # encode a contract the app does not actually have.
     for name, field, value in (("device_object", "deviceId", {}),
                                ("device_number", "deviceId", 123),
                                ("backup_version", "backupFormatVersion", 99)):

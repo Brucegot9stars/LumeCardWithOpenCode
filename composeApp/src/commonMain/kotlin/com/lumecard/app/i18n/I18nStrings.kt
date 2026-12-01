@@ -141,6 +141,7 @@ interface I18nStrings {
     val cardAnswerLabel: String
     val cardExplanation: String
     val cardExplanationHint: String
+    fun cardExplanationTooLong(limit: Int): String
     val cardFrontLabel: String
     val cardBackLabel: String
     val cardTitle: String

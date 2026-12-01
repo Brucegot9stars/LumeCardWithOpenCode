@@ -134,6 +134,15 @@ SELECT * FROM Deck WHERE knowledge_base_id = ? AND name = ? AND deleted_at IS NU
 selectAllCards:
 SELECT * FROM Card WHERE deleted_at IS NULL ORDER BY created_at ASC;
 
+selectCardIdentitiesForImport:
+SELECT id, deck_id, type, title, front, back FROM Card WHERE deleted_at IS NULL ORDER BY created_at ASC;
+
+selectLiveCardDeckIds:
+SELECT id, deck_id FROM Card WHERE deleted_at IS NULL ORDER BY created_at ASC;
+
+selectReferencedCardMedia:
+SELECT coalesce(media, '[]') FROM Card WHERE media IS NOT NULL AND media != '[]';
+
 selectCardsByDeck:
 SELECT * FROM Card WHERE deck_id = ? AND deleted_at IS NULL ORDER BY created_at ASC;
 
