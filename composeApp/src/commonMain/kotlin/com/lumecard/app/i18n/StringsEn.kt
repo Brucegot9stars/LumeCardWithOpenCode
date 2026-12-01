@@ -361,6 +361,7 @@ object EnStrings : I18nStrings {
     override val syncRestoreCloudInputHint = "Type 'confirm'"
     override val syncRestoreCloudDone = "Cloud data restored"
     override val syncLegacyStateWarning = "This legacy backup has no scheduling state; review progress cannot be fully restored."
+    override fun syncSkippedHistory(reviews: Int, states: Int) = "Skipped records whose cards were missing from the backup ($reviews reviews, $states scheduling states)."
     override val syncRestoreLocalHistory = "Local History"
     override val syncRestoreRemoteHistory = "Cloud History"
     override val settingsBackupLimits = "Backup Limits"

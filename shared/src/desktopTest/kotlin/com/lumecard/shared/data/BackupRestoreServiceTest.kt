@@ -14,6 +14,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class BackupRestoreServiceTest {
     private val date = "2026-01-01T00:00:00Z"
@@ -86,6 +87,59 @@ class BackupRestoreServiceTest {
         val error = assertFailsWith<BackupFieldException> { service.snapshot() }
         assertEquals("Card.media", error.field)
         assertNotNull(error.cause)
+    }
+
+    @Test
+    fun syncSkipsOnlyHistoryWithoutCardsOnUploadAndOnRestoreOfAnOlderUpload() = withDatabase { driver, _, source ->
+        val base = backup()
+        val original = base.copy(
+            cards = base.cards + base.cards.single().copy(id = "deleted", deletedAt = date),
+            reviewLogs = base.reviewLogs + base.reviewLogs.single().copy(id = "deleted-log", cardId = "deleted"),
+            algorithmStates = base.algorithmStates.orEmpty() + ExportAlgorithmState("deleted", "FSRS", state),
+        )
+        source.replace(original)
+        driver.execute(null, "PRAGMA foreign_keys = OFF", 0, null)
+        driver.execute(null, "UPDATE ReviewLog SET card_id = 'missing' WHERE id = 'log'", 0, null)
+        driver.execute(null, "UPDATE AlgorithmState SET card_id = 'missing' WHERE card_id = 'card'", 0, null)
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0, null)
+
+        val oldSnapshot = source.snapshot()
+        val prepared = source.snapshotForSync()
+        assertEquals(SkippedLearningHistory(1, 1), prepared.skippedHistory)
+        assertEquals(setOf("card", "deleted"), prepared.data.cards.map { it.id }.toSet())
+        assertEquals(listOf("deleted-log"), prepared.data.reviewLogs.map { it.id })
+        assertEquals(listOf("deleted"), prepared.data.algorithmStates?.map { it.cardId })
+        assertEquals(oldSnapshot.copy(exportDate = date), source.snapshot().copy(exportDate = date))
+
+        val exporter = ExportManager()
+        withDatabase { _, _, target ->
+            target.replace(backup("target-only"))
+            // Simulate a download of what an older desktop version uploaded, with FK checks enabled.
+            val downloaded = assertNotNull(exporter.importBackup(exporter.encodeBackup(oldSnapshot)))
+            assertEquals(prepared.skippedHistory, target.replaceFromSync(downloaded, Instant.parse(date)))
+            val restored = target.snapshot()
+            assertEquals(setOf("card", "deleted"), restored.cards.map { it.id }.toSet())
+            assertEquals(date, restored.cards.single { it.id == "deleted" }.deletedAt)
+            assertEquals(listOf("deleted-log"), restored.reviewLogs.map { it.id })
+            assertEquals(listOf("deleted"), restored.algorithmStates?.map { it.cardId })
+        }
+    }
+
+    @Test
+    fun syncRefusesBackupMissingAllCardsOrContainingBrokenRequiredReferencesBeforeReplacing() = withDatabase { _, _, service ->
+        val original = backup()
+        service.replace(original)
+        for ((backup, field) in listOf(
+            original.copy(cards = emptyList()) to "cards",
+            original.copy(cards = original.cards.map { it.copy(deckId = "missing") }) to "Card.deckId",
+        )) {
+            val error = assertFailsWith<BackupValidationException> {
+                service.replaceFromSync(backup, Instant.parse(date))
+            }
+            assertEquals(field, error.field)
+            assertEquals(original.cards, service.snapshot().cards)
+            assertEquals(original.reviewLogs, service.snapshot().reviewLogs)
+        }
     }
 
     @Test

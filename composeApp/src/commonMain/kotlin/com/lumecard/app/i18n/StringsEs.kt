@@ -361,6 +361,7 @@ object EsStrings : I18nStrings {
     override val syncRestoreCloudInputHint = "Escriba 'confirmar'"
     override val syncRestoreCloudDone = "Datos de la nube restaurados"
     override val syncLegacyStateWarning = "Esta copia antigua no incluye el estado de repaso; el progreso no se puede restaurar por completo."
+    override fun syncSkippedHistory(reviews: Int, states: Int) = "Se omitieron registros sin tarjeta en la copia ($reviews repasos y $states estados de programación)."
     override val syncRestoreLocalHistory = "Historial local"
     override val syncRestoreRemoteHistory = "Historial en la nube"
     override val settingsBackupLimits = "Límites de copia de seguridad"

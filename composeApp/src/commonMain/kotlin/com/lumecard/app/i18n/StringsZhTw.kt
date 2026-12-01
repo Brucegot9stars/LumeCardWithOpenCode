@@ -355,6 +355,7 @@ object ZhTwStrings : I18nStrings {
     override val syncRestoreCloudInputHint = "請輸入[確認]"
     override val syncRestoreCloudDone = "雲端資料已還原"
     override val syncLegacyStateWarning = "舊版備份不含複習演算法狀態，無法完整還原複習進度。"
+    override fun syncSkippedHistory(reviews: Int, states: Int) = "已略過備份中找不到卡片的記錄（複習記錄 $reviews 筆，排程狀態 $states 筆）。"
     override val syncRestoreLocalHistory = "還原本地歷史記錄"
     override val syncRestoreRemoteHistory = "還原雲端歷史記錄"
     override val settingsBackupLimits = "備份數量"

@@ -390,6 +390,7 @@ interface I18nStrings {
     val syncRestoreCloudInputHint: String
     val syncRestoreCloudDone: String
     val syncLegacyStateWarning: String
+    fun syncSkippedHistory(reviews: Int, states: Int): String
     val syncRestoreLocalHistory: String
     val syncRestoreRemoteHistory: String
     val settingsBackupLimits: String

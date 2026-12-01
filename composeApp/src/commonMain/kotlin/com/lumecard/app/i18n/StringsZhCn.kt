@@ -361,6 +361,7 @@ object ZhCnStrings : I18nStrings {
     override val syncRestoreCloudInputHint = "请输入[确认]"
     override val syncRestoreCloudDone = "云端数据已恢复"
     override val syncLegacyStateWarning = "旧版备份不含复习算法状态，无法完整恢复复习进度。"
+    override fun syncSkippedHistory(reviews: Int, states: Int) = "已跳过备份中找不到卡片的记录（复习记录 $reviews 条，调度状态 $states 条）。"
     override val syncRestoreLocalHistory = "恢复本地历史记录"
     override val syncRestoreRemoteHistory = "恢复云端历史记录"
     override val settingsBackupLimits = "备份数量"

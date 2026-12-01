@@ -361,6 +361,7 @@ object JaStrings : I18nStrings {
     override val syncRestoreCloudInputHint = "「確認」と入力してください"
     override val syncRestoreCloudDone = "クラウドデータを復元しました"
     override val syncLegacyStateWarning = "旧形式のバックアップには復習アルゴリズムの状態がないため、復習の進捗を完全には復元できません。"
+    override fun syncSkippedHistory(reviews: Int, states: Int) = "バックアップにカードがないため、復習履歴 $reviews 件とスケジュール状態 $states 件をスキップしました。"
     override val syncRestoreLocalHistory = "ローカル履歴"
     override val syncRestoreRemoteHistory = "クラウド履歴"
     override val settingsBackupLimits = "バックアップ上限"

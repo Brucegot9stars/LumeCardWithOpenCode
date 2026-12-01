@@ -53,6 +53,7 @@ import com.lumecard.shared.data.ExportManager
 import com.lumecard.shared.data.MediaManager
 import com.lumecard.shared.data.MediaSyncService
 import com.lumecard.shared.data.SyncHistoryEntry
+import com.lumecard.shared.data.SkippedLearningHistory
 import com.lumecard.shared.data.MediaManifest
 import com.lumecard.shared.data.MediaManifestEntry
 import com.lumecard.shared.crypto.SensitiveDataEncryptor
@@ -153,6 +154,16 @@ class WebDavConfigScreen : Screen {
             syncStatus = strings.settingsSyncFailureDetails
             showSyncFailure = true
         }
+
+        fun learningSyncMessage(result: LearningSyncResult): String =
+            listOfNotNull(
+                strings.settingsSyncSuccess(result.deckCount),
+                result.backupName,
+                strings.syncLegacyStateWarning.takeIf { result.legacyState },
+                result.skippedHistory.takeIf { it.hasSkippedRecords }?.let {
+                    strings.syncSkippedHistory(it.reviewLogs, it.algorithmStates)
+                },
+            ).joinToString("\n")
 
         val providerPresets = WebDavProviders.all.map { provider ->
             Triple(provider.name, provider.url, provider.id)
@@ -1219,15 +1230,12 @@ class WebDavConfigScreen : Screen {
                             syncStatus = strings.settingsSyncing
                             try {
                                 val config = defaultConfig ?: return@launch
-                                val deckCount: Int
-                                val backupName: String?
-                                withContext(Dispatchers.IO) {
-                                    val result = forceUpload(config, knowledgeBaseRepository, deckRepository, cardRepository, reviewLogRepository, planRepository, exportManager, syncManager, mediaManager, backupRestoreService, maxBackupCount = maxCloudBackups)
-                                    deckCount = result.first
-                                    backupName = result.second
+                                val result = withContext(Dispatchers.IO) {
+                                    val uploaded = forceUpload(config, knowledgeBaseRepository, deckRepository, cardRepository, reviewLogRepository, planRepository, exportManager, syncManager, mediaManager, backupRestoreService, maxBackupCount = maxCloudBackups)
                                     webDavConfigManager.updateLastSync(config.id)
+                                    uploaded
                                 }
-                                val msg = if (backupName != null) "${strings.settingsSyncSuccess(deckCount)}\n$backupName" else strings.settingsSyncSuccess(deckCount)
+                                val msg = learningSyncMessage(result)
                                 syncStatus = msg
                                 snackbarHostState.showSnackbar(msg)
                                 reloadConfigs()
@@ -1264,9 +1272,7 @@ class WebDavConfigScreen : Screen {
                                     webDavConfigManager.updateLastSync(config.id)
                                     restored
                                 }
-                                val success = strings.settingsSyncSuccess(result.first)
-                                val msg = listOfNotNull(success, result.second,
-                                    strings.syncLegacyStateWarning.takeIf { result.third }).joinToString("\n")
+                                val msg = learningSyncMessage(result)
                                 syncStatus = msg
                                 snackbarHostState.showSnackbar(msg)
                                 reloadConfigs()
@@ -1381,6 +1387,19 @@ private inline fun <T> syncStage(stage: String, action: () -> T): T {
 
 private val fontManifestJson = Json { ignoreUnknownKeys = true }
 
+private data class LearningSyncResult(
+    val deckCount: Int,
+    val backupName: String?,
+    val skippedHistory: SkippedLearningHistory,
+    val legacyState: Boolean = false,
+)
+
+private fun logSkippedHistory(operation: String, skipped: SkippedLearningHistory) {
+    if (skipped.hasSkippedRecords) {
+        RuntimeLog.info("WebDAV $operation skipped missing-card references: reviewLogs=${skipped.reviewLogs}, algorithmStates=${skipped.algorithmStates}")
+    }
+}
+
 private suspend fun forceUpload(
     config: WebDavConfig,
     kbRepository: KnowledgeBaseRepository,
@@ -1393,7 +1412,11 @@ private suspend fun forceUpload(
     mediaManager: MediaManager,
     backupRestoreService: BackupRestoreService,
     maxBackupCount: Int = 7,
-): Pair<Int, String?> {
+): LearningSyncResult {
+    val prepared = syncStage("data.upload.snapshot") { backupRestoreService.snapshotForSync() }
+    val snapshot = prepared.data
+    logSkippedHistory("data.upload", prepared.skippedHistory)
+
     // Backup remote data before uploading (preserve cloud state)
     val backupFile = syncStage("data.upload.backupRemote") {
         archiveRemoteDataLocally(syncManager, config, direction = "上行")
@@ -1401,7 +1424,6 @@ private suspend fun forceUpload(
     val backupName = backupFile?.let { readBackupDisplayName(it) }
     pruneOldBackups("上行", maxBackupCount)
 
-    val snapshot = syncStage("data.upload.snapshot") { backupRestoreService.snapshot() }
     val allKbs = snapshot.knowledgeBases
     val allDecks = snapshot.decks
     val allCards = snapshot.cards
@@ -1419,7 +1441,7 @@ private suspend fun forceUpload(
     reviewLogRepository.markSynced(allLogs.map { it.id }, now)
     planRepository.markSynced(allPlans.map { it.id }, now)
 
-    return Pair(allDecks.count { it.deletedAt == null }, backupName)
+    return LearningSyncResult(allDecks.count { it.deletedAt == null }, backupName, prepared.skippedHistory)
 }
 
 private suspend fun forceDownload(
@@ -1429,7 +1451,7 @@ private suspend fun forceDownload(
     mediaManager: MediaManager,
     backupRestoreService: BackupRestoreService,
     maxBackupCount: Int = 7,
-): Triple<Int, String?, Boolean> {
+): LearningSyncResult {
     // Local backup before downloading (backup stays on local disk)
     val backupFile = syncStage("data.download.backupLocal") {
         archiveDataLocally(exportManager, backupRestoreService, direction = "下行")
@@ -1442,10 +1464,13 @@ private suspend fun forceDownload(
         checkNotNull(exportManager.importBackup(remoteJson)) { "Invalid or unsupported full backup" }
     }
     val legacyState = remote.cards.isNotEmpty() && remote.algorithmStates == null
-    syncStage("data.download.restore") { backupRestoreService.replace(remote, syncedAt = Clock.System.now()) }
+    val skipped = syncStage("data.download.restore") {
+        backupRestoreService.replaceFromSync(remote, syncedAt = Clock.System.now())
+    }
+    logSkippedHistory("data.download", skipped)
 
     syncStage("data.download.media") { syncMedia(config, syncManager, mediaManager, downloadOnly = true) }
-    return Triple(remote.decks.count { it.deletedAt == null }, backupName, legacyState)
+    return LearningSyncResult(remote.decks.count { it.deletedAt == null }, backupName, skipped, legacyState)
 }
 
 private suspend fun syncMedia(

@@ -2,6 +2,7 @@ package com.lumecard.app.diagnostics
 
 import com.lumecard.app.platform.platformGetUserHome
 import com.lumecard.shared.data.BackupFieldException
+import com.lumecard.shared.data.BackupValidationException
 import com.lumecard.shared.data.SyncException
 import java.io.File
 import java.util.Collections
@@ -75,6 +76,7 @@ internal fun formatFailure(operation: String, error: Throwable): String = buildS
         when (problem) {
             is SyncStageException -> append(" [").append(problem.stage).append(']')
             is BackupFieldException -> append(" [").append(problem.field).append(']')
+            is BackupValidationException -> append(" [").append(problem.field).append("] ").append(problem.reason)
             is SyncException -> problem.statusCode?.let { append(" [HTTP ").append(it).append(']') }
         }
         appendLine()
