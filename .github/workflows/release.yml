@@ -28,6 +28,10 @@ jobs:
         id: version
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Select an application tag in the form vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
           VERSION="${TAG_NAME#v}"
           echo "tag=${TAG_NAME}" >> $GITHUB_OUTPUT
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
@@ -58,12 +62,15 @@ jobs:
           done
           echo "Synced all version.properties to v${VERSION} (code=${CODE})"
 
-      - name: Decode keystore
-        if: env.KEYSTORE_BASE64 != ''
+      - name: Decode required release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+          if [[ -z "$KEYSTORE_BASE64" ]]; then
+            echo "::error::KEYSTORE_BASE64 is required to publish an Android update"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
 
       - name: Build Release APK
         env:
@@ -80,7 +87,7 @@ jobs:
             -PKEY_PASSWORD="${{ env.KEY_PASSWORD }}"
 
       - name: Build Release AAB (optional)
-        if: env.KEYSTORE_BASE64 != ''
+        continue-on-error: true
         env:
           KEYSTORE_FILE: /tmp/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -99,6 +106,7 @@ jobs:
         with:
           name: release-apk
           path: composeApp/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload AAB artifact
@@ -184,14 +192,34 @@ jobs:
           cat release_notes.md
           echo "====================="
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: LumeCard ${{ steps.version.outputs.tag }}
-          draft: false
-          prerelease: false
-          body_path: release_notes.md
-          files: |
-            composeApp/build/outputs/apk/release/*.apk
-            composeApp/build/outputs/bundle/release/*.aab
+      - name: Publish application release with verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          apk="composeApp/build/outputs/apk/release/LumeCard-${TAG}-release.apk"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "${apksigner:?Android SDK apksigner is missing}" verify "$apk"
+          files=("$apk" composeApp/build/outputs/bundle/release/*.aab)
+          if release=$(gh release view "$TAG" --json isDraft,assets); then
+            # Resume a draft or fill missing assets on a rerun without replacing published APKs.
+            for file in "${files[@]}"; do
+              if ! jq -e --arg name "${file##*/}" '.assets | any(.name == $name and .state == "uploaded")' <<< "$release" >/dev/null; then
+                gh release upload "$TAG" "$file" --clobber
+              fi
+            done
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release edit "$TAG" --draft=false --latest
+            fi
+          else
+            # With files, gh uploads to a draft before publishing it.
+            gh release create "$TAG" "${files[@]}" --verify-tag --latest \
+              --title "LumeCard $TAG" --notes-file release_notes.md
+          fi
+
+  windows:
+    name: Build and attach Windows packages
+    needs: release
+    uses: ./.github/workflows/windows.yml

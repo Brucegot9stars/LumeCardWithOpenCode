@@ -25,6 +25,7 @@ import com.lumecard.shared.data.ObjectExportBuilder
 import com.lumecard.shared.data.ObjectFileKind
 import com.lumecard.shared.data.ObjectTransferError
 import com.lumecard.shared.data.UpdateManager
+import com.lumecard.shared.data.UpdatePlatform
 import com.lumecard.shared.data.UpdateState
 import com.lumecard.shared.data.AiConfigManager
 import com.lumecard.shared.data.WebDavConfigManager
@@ -47,6 +48,7 @@ import com.lumecard.shared.settings.SettingsSearchResult
 import com.lumecard.app.ui.components.UpdateCheckDialog
 import com.lumecard.app.i18n.I18nManager
 import com.lumecard.app.ui.theme.LumeCardTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -103,6 +105,7 @@ class SettingsScreen(
         val aiConfigManager: AiConfigManager = koinInject()
         val knowledgeBaseRepository: com.lumecard.shared.repository.KnowledgeBaseRepository = koinInject()
         val updateManager: UpdateManager = koinInject()
+        val updatePlatform = if (isDesktopPlatform()) UpdatePlatform.DESKTOP else UpdatePlatform.ANDROID
         val spacing = LumeCardTheme.spacing
         val radius = LumeCardTheme.radius
 
@@ -1248,7 +1251,7 @@ class SettingsScreen(
                                 updateState = UpdateState.Checking
                                 showUpdateDialog = true
                                 scope.launch {
-                                    val info = updateManager.checkForUpdate(getAppVersion())
+                                    val info = updateManager.checkForUpdate(getAppVersion(), updatePlatform)
                                     updateState = if (info?.hasUpdate == true) {
                                         UpdateState.UpdateAvailable(info)
                                     } else if (info != null) {
@@ -1304,7 +1307,7 @@ class SettingsScreen(
                 onCheckUpdate = {
                     updateState = UpdateState.Checking
                     scope.launch {
-                        val info = updateManager.checkForUpdate(getAppVersion())
+                        val info = updateManager.checkForUpdate(getAppVersion(), updatePlatform)
                         updateState = if (info?.hasUpdate == true) {
                             UpdateState.UpdateAvailable(info)
                         } else if (info != null) {
@@ -1319,25 +1322,14 @@ class SettingsScreen(
                         downloadJob = scope.launch {
                             updateState = UpdateState.Downloading()
                             try {
-                                val isDesktop = isDesktopPlatform()
-                                val platformAsset = if (isDesktop) {
-                                    info.assets.firstOrNull { it.name.endsWith(".exe") }
-                                        ?: info.assets.firstOrNull { it.name.endsWith(".msi") }
-                                        ?: info.assets.firstOrNull { it.name.endsWith(".zip") }
-                                } else {
-                                    info.assets.firstOrNull { it.name.endsWith(".apk") }
+                                val asset = info.assets.firstOrNull()
+                                if (asset == null) {
+                                    updateState = UpdateState.Error(strings.updateDownloadFailed)
+                                    return@launch
                                 }
-                                val downloadUrl = platformAsset?.downloadUrl
-                                    ?: if (isDesktop) {
-                                        "https://github.com/Brucegot9stars/LumeCardWithOpenCode/releases/download/v${info.version}/LumeCard-${info.version}.exe"
-                                    } else {
-                                        "https://github.com/Brucegot9stars/LumeCardWithOpenCode/releases/download/v${info.version}/LumeCard-v${info.version}-release.apk"
-                                    }
-                                val extension = platformAsset?.name?.substringAfterLast('.')
-                                    ?: if (isDesktop) "exe" else "apk"
-                                val filename = "LumeCard-v${info.version}.$extension"
+                                val filename = asset.name
                                 currentDestPath = com.lumecard.app.platform.platformJoinPath(getApkCacheDir().absolutePath, filename)
-                                val success = updateManager.downloadApk(downloadUrl, currentDestPath!!) { downloaded, total ->
+                                val success = updateManager.downloadApk(asset.downloadUrl, currentDestPath!!, asset.size) { downloaded, total ->
                                     updateState = UpdateState.Downloading(downloaded, total)
                                 }
                                 if (success) {
@@ -1351,6 +1343,8 @@ class SettingsScreen(
                                 } else {
                                     updateState = UpdateState.Error(strings.updateDownloadFailed)
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 println("[LumeCard] Update error: ${e::class.simpleName} ${e.message}")
                                 e.printStackTrace()

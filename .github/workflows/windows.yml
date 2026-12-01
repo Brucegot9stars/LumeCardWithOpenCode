@@ -1,9 +1,7 @@
 name: Windows Desktop Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -35,6 +33,9 @@ jobs:
         shell: pwsh
         run: |
           $tag = "$env:GITHUB_REF_NAME"
+          if ($env:GITHUB_REF_TYPE -ne "tag" -or $tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Select an application tag in the form vMAJOR.MINOR.PATCH"
+          }
           $ver = $tag -replace "^v", ""
           echo "version=$ver" >> $env:GITHUB_OUTPUT
           echo "Extracted version: $ver from tag $tag"
@@ -85,11 +86,28 @@ jobs:
           Pop-Location
           Write-Output "Created composeApp/build/compose/binaries/main/app/LumeCard-$ver-portable.zip"
 
-      - name: Upload all artifacts to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: |
-            composeApp/build/compose/binaries/main/exe/*.exe
-            composeApp/build/compose/binaries/main/msi/*.msi
-            composeApp/build/compose/binaries/main/app/LumeCard-*-portable.zip
+      - name: Attach Windows packages to the published application release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $releaseJson = gh release view "$tag" --json isDraft,assets
+          if ($LASTEXITCODE -ne 0) { throw "Application release $tag does not exist" }
+          $release = $releaseJson | ConvertFrom-Json
+          $uploaded = @($release.assets | Where-Object state -eq "uploaded" | ForEach-Object name)
+          if ($release.isDraft -or "LumeCard-$tag-release.apk" -notin $uploaded) {
+            throw "Application release $tag must already contain its published Android APK"
+          }
+          $files = Get-Item -Path @(
+            "composeApp/build/compose/binaries/main/exe/*.exe",
+            "composeApp/build/compose/binaries/main/msi/*.msi",
+            "composeApp/build/compose/binaries/main/app/LumeCard-*-portable.zip"
+          )
+          foreach ($file in $files) {
+            if ($file.Name -notin $uploaded) {
+              gh release upload "$tag" "$($file.FullName)" --clobber
+              if ($LASTEXITCODE -ne 0) { throw "Failed to upload $($file.Name)" }
+            }
+          }
