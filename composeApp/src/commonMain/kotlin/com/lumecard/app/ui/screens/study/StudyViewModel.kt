@@ -2,13 +2,17 @@ package com.lumecard.app.ui.screens.study
 
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import com.lumecard.app.platform.MEDIA_TARGET_KEY
 import com.lumecard.shared.data.LearningPlanCardResolver
 import com.lumecard.shared.data.ReviewService
 import com.lumecard.shared.data.generateId
 import com.lumecard.shared.domain.scheduler.AlgorithmState
 import com.lumecard.shared.feature.quote.facade.QuoteFeature
 import com.lumecard.shared.model.Card
+import com.lumecard.shared.model.CardType
+import com.lumecard.shared.model.Media
 import com.lumecard.shared.model.Rating
+import com.lumecard.shared.model.requiresChoice
 import com.lumecard.shared.repository.CardRepository
 import com.lumecard.shared.repository.DeckRepository
 import com.lumecard.shared.repository.LearningPlanRepository
@@ -24,6 +28,25 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 enum class CardsStudyMode { DUE_FIRST, DUE_ONLY, ALL_CARDS, NEW_CARDS, RANDOM }
+
+internal data class JudgmentContent(
+    val front: String,
+    val back: String,
+    val explanation: String,
+    val media: List<Media>,
+    val mediaTarget: String?,
+)
+
+internal fun Card.judgmentContent(): JudgmentContent? =
+    if (type == CardType.TRUE_FALSE) JudgmentContent(front, back, explanation, media, metadata[MEDIA_TARGET_KEY]) else null
+
+private data class StudyHistoryEntry(val index: Int, val answerRevealed: Boolean, val judgmentAnswer: Boolean?)
+
+internal sealed interface StudyCardRefreshState {
+    data object Idle : StudyCardRefreshState
+    data object Loading : StudyCardRefreshState
+    data class Failed(val cardId: String) : StudyCardRefreshState
+}
 
 class StudyViewModel(
     private val cardRepository: CardRepository,
@@ -46,9 +69,13 @@ class StudyViewModel(
     val completedCards: StateFlow<Int> = _completedCards
     private val _algorithmStates = MutableStateFlow<Map<String, AlgorithmState>>(emptyMap())
     val algorithmStates: StateFlow<Map<String, AlgorithmState>> = _algorithmStates
-    private val _history = MutableStateFlow<List<Pair<Int, Boolean>>>(emptyList())
-    val history: StateFlow<List<Pair<Int, Boolean>>> = _history
-    val canGoBack: Boolean get() = _history.value.isNotEmpty() && !isRating
+    private val _history = MutableStateFlow<List<StudyHistoryEntry>>(emptyList())
+    private val _judgmentAnswer = MutableStateFlow<Boolean?>(null)
+    val judgmentAnswer: StateFlow<Boolean?> = _judgmentAnswer
+    private val _refreshState = MutableStateFlow<StudyCardRefreshState>(StudyCardRefreshState.Idle)
+    internal val refreshState: StateFlow<StudyCardRefreshState> = _refreshState
+    private val interactionsLocked: Boolean get() = isRating || _refreshState.value != StudyCardRefreshState.Idle
+    val canGoBack: Boolean get() = _history.value.isNotEmpty() && !interactionsLocked
     private val _sessionStartTime = MutableStateFlow<Instant?>(null)
     val sessionStartTime: StateFlow<Instant?> = _sessionStartTime
     private val _elapsedSeconds = MutableStateFlow(0)
@@ -61,6 +88,8 @@ class StudyViewModel(
     private var activePlanIds: List<String> = emptyList()
     private var activeDeckIds: List<String> = emptyList()
     private var loadCardsJob: Job? = null
+    private var refreshCardJob: Job? = null
+    private var refreshSequence = 0
     private var isRating = false
     private var sessionGeneration = 0
     private var isTimerRunning = false
@@ -90,10 +119,13 @@ class StudyViewModel(
         _completedCards.value = 0
         _history.value = emptyList()
         _isFlipped.value = false
+        _judgmentAnswer.value = null
         cardStartTimes.clear()
         activeDeckIds = deckIds.distinct()
         activePlanIds = planIds.distinct()
         val generation = ++sessionGeneration
+        refreshCardJob?.cancel()
+        _refreshState.value = StudyCardRefreshState.Idle
         loadCardsJob?.cancel()
         loadCardsJob = screenModelScope.launch {
             try {
@@ -142,20 +174,52 @@ class StudyViewModel(
         loadCards(activeDeckIds, activePlanIds, mode, limit)
     }
 
-    fun refreshCurrentCard() {
-        if (isRating) return
-        val cardId = _cards.value.getOrNull(_currentCardIndex.value)?.id ?: return
+    fun refreshCard(cardId: String) {
+        if (isRating || _cards.value.none { it.id == cardId }) return
         val generation = sessionGeneration
-        screenModelScope.launch {
+        val sequence = ++refreshSequence
+        refreshCardJob?.cancel()
+        _refreshState.value = StudyCardRefreshState.Loading
+        refreshCardJob = screenModelScope.launch {
             try {
-                val fresh = withContext(Dispatchers.IO) { cardRepository.getById(cardId) } ?: return@launch
-                if (generation != sessionGeneration) return@launch
+                val fresh = checkNotNull(withContext(Dispatchers.IO) { cardRepository.getById(cardId) }) {
+                    "Edited card $cardId could not be found"
+                }
+                if (generation != sessionGeneration || sequence != refreshSequence) return@launch
                 val index = _cards.value.indexOfFirst { it.id == cardId }
-                if (index >= 0) _cards.value = _cards.value.toMutableList().also { it[index] = fresh }
+                if (index < 0) return@launch
+                if (_cards.value[index].judgmentContent() != fresh.judgmentContent()) {
+                    if (index == _currentCardIndex.value) {
+                        _isFlipped.value = false
+                        _judgmentAnswer.value = null
+                    }
+                    _history.value = _history.value.map {
+                        if (it.index == index) StudyHistoryEntry(index, answerRevealed = false, judgmentAnswer = null)
+                        else it
+                    }
+                }
+                _cards.value = _cards.value.toMutableList().also { it[index] = fresh }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) { reportError(e, "refreshCurrentCard") }
+            } catch (e: Exception) {
+                if (generation == sessionGeneration && sequence == refreshSequence) {
+                    _refreshState.value = StudyCardRefreshState.Failed(cardId)
+                    reportError(e, "refreshCard")
+                }
+            } finally {
+                if (generation == sessionGeneration && sequence == refreshSequence &&
+                    _refreshState.value == StudyCardRefreshState.Loading
+                ) {
+                    _refreshState.value = StudyCardRefreshState.Idle
+                }
+            }
         }
+    }
+
+    fun retryRefresh() {
+        val failure = _refreshState.value as? StudyCardRefreshState.Failed ?: return
+        clearError()
+        refreshCard(failure.cardId)
     }
 
     private fun startTimerIfNeeded() {
@@ -183,24 +247,48 @@ class StudyViewModel(
         super.onDispose()
     }
 
-    fun flipCard() { if (!isRating) _isFlipped.value = !_isFlipped.value }
+    private fun currentCard() = _cards.value.getOrNull(_currentCardIndex.value)
 
-    fun goBack() {
-        if (isRating) return
-        val last = _history.value.lastOrNull() ?: return
-        _history.value = _history.value.dropLast(1)
-        _currentCardIndex.value = last.first
-        _isFlipped.value = last.second
-        _completedCards.value = (_completedCards.value - 1).coerceAtLeast(0)
-        _cards.value.getOrNull(last.first)?.let { cardStartTimes[it.id] = Clock.System.now() }
+    fun canEditCard(cardId: String): Boolean = !interactionsLocked && currentCard()?.id == cardId
+
+    fun flipCard(cardId: String) {
+        val card = currentCard() ?: return
+        if (!interactionsLocked && card.id == cardId && !card.type.requiresChoice) _isFlipped.value = !_isFlipped.value
     }
 
-    fun rateCard(rating: Rating) {
-        if (isRating) return
+    fun revealAnswer(cardId: String, judgmentAnswer: Boolean?) {
+        val card = currentCard() ?: return
+        if (interactionsLocked || card.id != cardId || _isFlipped.value || !card.type.requiresChoice) return
+        if (card.type == CardType.TRUE_FALSE) {
+            _judgmentAnswer.value = judgmentAnswer ?: return
+        }
+        _isFlipped.value = true
+    }
+
+    fun canRateCard(cardId: String): Boolean {
+        if (interactionsLocked) return false
+        val card = currentCard() ?: return false
+        return card.id == cardId && (card.type != CardType.TRUE_FALSE || _isFlipped.value)
+    }
+
+    fun goBack(cardId: String) {
+        if (interactionsLocked || currentCard()?.id != cardId) return
+        val last = _history.value.lastOrNull() ?: return
+        _history.value = _history.value.dropLast(1)
+        _currentCardIndex.value = last.index
+        _judgmentAnswer.value = last.judgmentAnswer
+        _isFlipped.value = last.answerRevealed
+        _completedCards.value = (_completedCards.value - 1).coerceAtLeast(0)
+        _cards.value.getOrNull(last.index)?.let { cardStartTimes[it.id] = Clock.System.now() }
+    }
+
+    fun rateCard(rating: Rating, cardId: String) {
+        if (!canRateCard(cardId)) return
         val index = _currentCardIndex.value
         val card = _cards.value.getOrNull(index) ?: return
         isRating = true // Set before launch: a second click cannot create a duplicate review.
         val wasFlipped = _isFlipped.value
+        val submittedJudgment = _judgmentAnswer.value
         val generation = sessionGeneration
         val startedAt = cardStartTimes[card.id] ?: Clock.System.now()
         screenModelScope.launch {
@@ -220,9 +308,10 @@ class StudyViewModel(
                     )
                 }
                 cardStartTimes.remove(card.id)
-                _history.value = _history.value + (index to wasFlipped)
+                _history.value = _history.value + StudyHistoryEntry(index, wasFlipped, submittedJudgment)
                 _completedCards.value++
                 _isFlipped.value = false
+                _judgmentAnswer.value = null
                 _currentCardIndex.value = index + 1
                 _cards.value.getOrNull(index + 1)?.let { cardStartTimes[it.id] = Clock.System.now() }
                 startTimerIfNeeded()

@@ -1,11 +1,12 @@
-# LumeCard content contract (skill 0.4.7)
+# LumeCard content contract (skill 0.4.8)
 
 Audited against LumeCardWithOpenCode commit `ed6feb7` and re-verified against the archive
 export/import rework (app 0.27.0, branch `feat/card-image-support`, 2026-11-23) plus the
 skill-side archive writer (0.4.4) and the optional card `explanation` field (0.4.6); verify
 with Git history if the app changes. Export version `1.0.0`, schema `1`. Optional fields are
 additive-only: they carry defaults, so an older app drops them on read rather than failing.
-Cards with `TRUE_FALSE` require a LumeCard build that supports this card type.
+Cards with `TRUE_FALSE` require LumeCard 0.29.0 or later. Upgrade all devices
+participating in WebDAV sync before syncing a library containing this card type.
 Evidence: `shared/src/commonMain/kotlin/com/lumecard/shared/data/ExportManager.kt`
 (`ShareExport`, `ExportKnowledgeBase`, `ExportDeck`, `ExportCard`, `importData`);
 `shared/src/commonMain/kotlin/com/lumecard/shared/model/Models.kt` (`Card`, `Media`);
@@ -57,6 +58,9 @@ Each `media` item is an object:
 \* exactly one of `filePath` / `sourcePath` per item.
 
 Rules:
+- The `example.com` image URLs in `examples/plan.json` and `examples/import.json`
+  illustrate the format. For a working image, use an accessible HTTPS URL or
+  package a supplied local image.
 - **Never invent image URLs or file names.** Only use paths/URLs actually supplied in
   the source material or by the user. If no image is provided, omit `media` entirely.
 - When a **local** image was supplied, reference it with `sourcePath` and deliver the

@@ -1,6 +1,6 @@
 package com.lumecard.app.ui.screens.study
 
-import com.lumecard.shared.model.hasVisibleCardExplanation
+import com.lumecard.shared.model.hasVisibleCardText
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -8,9 +8,12 @@ import kotlin.test.assertTrue
 class CardExplanationDisplayTest {
     @Test
     fun invisibleClipboardCharactersDoNotShowAnEmptyHeading() {
-        assertFalse(hasVisibleCardExplanation("\n\u200F\u2060\u0001\t"))
-        assertTrue(hasVisibleCardExplanation("解析\u200F"))
-        assertTrue(hasVisibleCardExplanation("📌"))
+        assertFalse(hasVisibleCardText("\n\u200F\u2060\u0001\t"))
+        assertFalse(hasVisibleCardText("\uD834\uDD73\uDB40\uDC01"))
+        assertFalse(hasVisibleCardText("\u034F\uFE0F\uDB40\uDD00"))
+        assertTrue(hasVisibleCardText("解析\u200F"))
+        assertTrue(hasVisibleCardText("📌"))
+        assertTrue(hasVisibleCardText("☕\uFE0F"))
     }
 
     @Test

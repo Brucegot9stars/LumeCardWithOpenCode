@@ -6,6 +6,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.lumecard.shared.database.LumeCardDatabase
 import com.lumecard.shared.database.initializeDesktopSchema
 import com.lumecard.shared.domain.scheduler.AlgorithmState
+import com.lumecard.shared.model.Media
+import com.lumecard.shared.model.MediaType
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -56,6 +58,40 @@ class BackupRestoreServiceTest {
         assertEquals(original.reviewLogs, service.snapshot().reviewLogs)
         assertEquals(original.learningPlans, service.snapshot().learningPlans)
         assertEquals("1,3", service.snapshot().splashQuotes?.hiddenDefaultIndices)
+    }
+
+    @Test
+    fun judgmentBackupPreservesImagesAndRejectsInvalidRecordsBeforeWriting() = withDatabase { _, _, service ->
+        val original = backup()
+        val card = original.cards.single().copy(
+            type = "TRUE_FALSE", back = "false", explanation = "更正说明 📌",
+            media = listOf(Media("image", MediaType.IMAGE, "diagram.png")),
+            metadata = mapOf("mediaTarget" to "back"),
+        )
+        val exporter = ExportManager()
+        val valid = original.copy(cards = listOf(card))
+        val parsed = assertNotNull(exporter.importBackup(exporter.encodeBackup(valid)))
+        service.replaceFromSync(parsed, Instant.parse(date))
+        val before = service.snapshot()
+        assertEquals(card.copy(syncedAt = date), before.cards.single())
+        for ((field, invalid) in listOf(
+            "front" to card.copy(front = "\u200B"),
+            "back" to card.copy(back = "False"),
+            "explanation" to card.copy(explanation = "\uD834\uDD73"),
+        )) {
+            val encoded = exporter.encodeBackup(valid.copy(cards = listOf(invalid)))
+            val malformed = assertNotNull(exporter.importBackup(encoded))
+            assertNull(exporter.importData(encoded))
+            val error = assertFailsWith<BackupValidationException> {
+                service.replaceFromSync(malformed, Instant.parse(date))
+            }
+            assertEquals("Card.$field", error.field)
+            assertTrue(error.reason.contains(card.id))
+            val after = service.snapshot()
+            assertEquals(before.cards, after.cards)
+            assertEquals(before.reviewLogs, after.reviewLogs)
+            assertEquals(before.algorithmStates, after.algorithmStates)
+        }
     }
 
     @Test

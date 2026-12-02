@@ -1,6 +1,6 @@
 # lumecard-deck-builder 安装与使用指南
 
-适用版本：0.4.7。支持 Codex、Claude Code、OpenCode、Hermes Agent、CodeBuddy，
+适用版本：0.4.8。支持 Codex、Claude Code、OpenCode、Hermes Agent、CodeBuddy，
 其他支持标准 SKILL.md 的 Agent 可指定安装目录。安装器和核心脚本不依赖 CodeGraph。
 
 0.4.1 新增卡片图片支持：内容计划的 `media` 可写本地 media 相对路径或 https 图床链接，
@@ -17,7 +17,7 @@
 
 任选一种方式：
 
-- 解压分发包 `lumecard-deck-builder-0.4.7.zip`，进入其中的 `lumecard-deck-builder` 目录。
+- 解压分发包 `lumecard-deck-builder-0.4.8.zip`，进入其中的 `lumecard-deck-builder` 目录。
 - 在 LumeCardWithOpenCode 仓库中，进入 `skills/lumecard-deck-builder`。
 
 发布后可从仓库的同名 Skill Release 下载 ZIP 和 SHA256；手动构建则从对应 Actions 运行的
@@ -222,7 +222,10 @@ Windows 将 `python3` 换成 `py -3`。生成器不会自动将 extracted.json �
 知识提炼、去重和事实核对仍由 Agent 或人完成。
 
 在 LumeCard 的内容导入入口选择 deck.json，检查知识库、牌组和卡牌数量，再抽查
-中文、代码、挖空、选择题、居中、字体和字号。它的 `exportType` 是 `share`，
+中文、代码、挖空、选择题、判断题、居中、字体和字号。判断题需要 LumeCard 0.29.0 或更新版本，
+使用 WebDAV 同步前请先升级所有参与同步的设备。示例里的 `example.com` 图片地址仅用于演示格式。
+如需验证图片显示，请在计划中填入可访问的 HTTPS 图片地址，或用 `package` 把本地图打进 `.lumecard`。
+生成文件的 `exportType` 是 `share`，
 不要当作完整备份恢复。专用卡型的渲染器可能不完全采用样式元数据，详见格式规范。
 重复生成会产生新 ID，重复导入可能产生重复卡；需要稳定 ID 时保留原成品。
 

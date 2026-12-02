@@ -87,11 +87,19 @@ val CardType.requiresChoice: Boolean
     get() = this == CardType.MULTIPLE_CHOICE || this == CardType.TRUE_FALSE
 
 fun isValidTrueFalseCard(front: String, back: String, explanation: String): Boolean =
-    front.isNotBlank() && back.toBooleanStrictOrNull() != null && hasVisibleCardExplanation(explanation)
+    invalidTrueFalseCardField(front, back, explanation) == null
 
-// Ignore invisible format characters that can survive copy and paste.
-fun hasVisibleCardExplanation(text: String): Boolean =
-    text.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL }
+fun invalidTrueFalseCardField(front: String, back: String, explanation: String): String? = when {
+    !hasVisibleCardText(front) -> "front"
+    back.toBooleanStrictOrNull() == null -> "back"
+    !hasVisibleCardText(explanation) -> "explanation"
+    else -> null
+}
+
+// Ignore standalone grapheme joiners and variation selectors as well as format characters.
+private val visibleCardText = Regex("""[^\s\p{Z}\p{Cf}\p{Cc}\p{Cs}\u034F\uFE00-\uFE0F\x{E0100}-\x{E01EF}]""")
+
+fun hasVisibleCardText(text: String): Boolean = visibleCardText.containsMatchIn(text)
 
 @Serializable
 data class Media(

@@ -47,10 +47,6 @@ import com.lumecard.app.platform.FailureReason
 import com.lumecard.app.platform.ImageLoadState
 import com.lumecard.app.platform.ImageRef
 import com.lumecard.app.platform.MediaAlignment
-import com.lumecard.app.platform.matchesFace
-import com.lumecard.app.platform.parseImageRefs
-import com.lumecard.app.ui.screens.settings.AnswerDisplayMode
-import com.lumecard.shared.model.Card
 import kotlinx.coroutines.delay
 
 private const val VIEWER_TRANSITION_MS = 180
@@ -68,27 +64,18 @@ private const val IMAGE_MAX_HEIGHT_FRACTION = 0.45f
  */
 @Composable
 internal fun CardImageBlock(
-    card: Card,
-    isFlipped: Boolean,
-    displayMode: AnswerDisplayMode,
+    refs: List<ImageRef>,
     strings: I18nStrings,
     onOpenViewer: (ImageRef, ImageBitmap) -> Unit,
 ) {
-    val refs = remember(card.id, card.media, card.metadata) { parseImageRefs(card) }
-    val visible = refs.filter { ref ->
-        when (displayMode) {
-            AnswerDisplayMode.SPLIT -> if (isFlipped) true else ref.matchesFace(isFront = true)
-            AnswerDisplayMode.FLIP -> ref.matchesFace(isFront = !isFlipped)
-        }
-    }
-    if (visible.isEmpty()) return
+    if (refs.isEmpty()) return
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        visible.forEach { ref ->
+        refs.forEach { ref ->
             CardImageThumbnail(ref = ref, strings = strings, onOpenViewer = onOpenViewer)
         }
     }

@@ -22,8 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import cafe.adriel.voyager.core.screen.Screen
@@ -91,6 +91,8 @@ class StudyScreen(
         val cards by viewModel.cards.collectAsState()
         val currentIndex by viewModel.currentCardIndex.collectAsState()
         val isFlipped by viewModel.isFlipped.collectAsState()
+        val judgmentAnswer by viewModel.judgmentAnswer.collectAsState()
+        val refreshState by viewModel.refreshState.collectAsState()
         val completedCards by viewModel.completedCards.collectAsState()
         val elapsedSeconds by viewModel.elapsedSeconds.collectAsState()
         val error by viewModel.error.collectAsState()
@@ -100,12 +102,13 @@ class StudyScreen(
         val scope = rememberCoroutineScope()
         val swipeOffset = remember { Animatable(0f) }
         var isAnimatingOut by remember { mutableStateOf(false) }
+        val refreshBlocked = refreshState != StudyCardRefreshState.Idle
+        val controlsLocked = isAnimatingOut || refreshBlocked
 
         var lastDragTime by remember { mutableLongStateOf(0L) }
         var lastDragX by remember { mutableFloatStateOf(0f) }
         var velocity by remember { mutableFloatStateOf(0f) }
 
-        var editSaveCount by remember { mutableIntStateOf(0) }
         var showStudyModeDialog by remember { mutableStateOf(false) }
         var imageViewerOpen by remember { mutableStateOf(false) }
         var soundEnabled by remember { mutableStateOf(SoundSettings.enabled) }
@@ -142,12 +145,6 @@ class StudyScreen(
         LaunchedEffect(currentCard) {
             swipeOffset.snapTo(0f)
             isAnimatingOut = false
-        }
-
-        LaunchedEffect(editSaveCount) {
-            if (editSaveCount > 0) {
-                viewModel.refreshCurrentCard()
-            }
         }
 
         if (showStudyModeDialog) {
@@ -225,18 +222,23 @@ class StudyScreen(
                         action = {
                             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 if (currentCard != null) {
-                                    IconButton(onClick = {
-                                        try {
-                                            navigator.push(CreateCardScreen(
-                                                deckId = currentCard.deckId,
-                                                deckName = deckName,
-                                                editCardId = currentCard.id,
-                                                onCardSaved = { editSaveCount++ }
-                                            ))
-                                        } catch (e: Exception) {
-                                            println("[LumeCard ERROR] Study navigate edit: ${e.message}")
-                                        }
-                                    }) {
+                                    IconButton(
+                                        enabled = !controlsLocked && viewModel.canEditCard(currentCard.id),
+                                        onClick = {
+                                            if (!isAnimatingOut && viewModel.canEditCard(currentCard.id)) {
+                                                try {
+                                                    navigator.push(CreateCardScreen(
+                                                        deckId = currentCard.deckId,
+                                                        deckName = deckName,
+                                                        editCardId = currentCard.id,
+                                                        onCardSaved = { viewModel.refreshCard(currentCard.id) }
+                                                    ))
+                                                } catch (e: Exception) {
+                                                    println("[LumeCard ERROR] Study navigate edit: ${e.message}")
+                                                }
+                                            }
+                                        },
+                                    ) {
                                         Icon(Icons.Default.Edit, contentDescription = strings.actionEdit, tint = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
@@ -348,7 +350,8 @@ class StudyScreen(
                                             scaleX = 0.95f
                                             scaleY = 0.95f
                                         }
-                                        .zIndex(0f),
+                                        .zIndex(0f)
+                                        .clearAndSetSemantics {},
                                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -359,10 +362,15 @@ class StudyScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         val nextHCenter = (nextCard.type == CardType.BASIC || nextCard.type == CardType.REVERSED || nextCard.type == CardType.RICH_TEXT) && nextCard.metadata["hcenter"].toBoolean()
-                                        val nextVCenter = (nextCard.type == CardType.BASIC || nextCard.type == CardType.REVERSED || nextCard.type == CardType.RICH_TEXT) && nextCard.metadata["vcenter"].toBoolean()
                                         val nextFontSize = nextCard.metadata["fontSize"]?.toIntOrNull() ?: 16
                                         val nextFontFamily = nextCard.metadata["fontFamily"]?.takeIf { it.isNotBlank() }?.let { FontRegistry.resolveFontFamily(it) }
-                                        CardContent(card = nextCard, isFlipped = false, displayMode = settingsState.answerDisplayMode, horizontalCenter = nextHCenter, verticalCenter = nextVCenter, fontSize = nextFontSize, fontFamily = nextFontFamily)
+                                        CardFace(
+                                            card = nextCard,
+                                            showBack = false,
+                                            horizontalCenter = nextHCenter,
+                                            fontSize = nextFontSize,
+                                            fontFamily = nextFontFamily,
+                                        )
                                     }
                                 }
                             }
@@ -378,10 +386,10 @@ class StudyScreen(
                                         scaleY = 1f - scaleReduction
                                     }
                                     .zIndex(1f)
-                                    .pointerInput(currentCard.id, imageViewerOpen) {
+                                    .pointerInput(currentCard.id, imageViewerOpen, refreshBlocked) {
                                         detectHorizontalDragGestures(
                                             onDragStart = {
-                                                if (isAnimatingOut || imageViewerOpen) return@detectHorizontalDragGestures
+                                                if (isAnimatingOut || refreshBlocked || imageViewerOpen) return@detectHorizontalDragGestures
                                                 lastDragTime = Clock.System.now().toEpochMilliseconds()
                                                 lastDragX = 0f
                                                 velocity = 0f
@@ -389,7 +397,7 @@ class StudyScreen(
                                             onDragEnd = {
                                                 if (isAnimatingOut) return@detectHorizontalDragGestures
                                                 // 图片查看器打开时不响应滑动，回弹归位（而非裸 return 留下偏移）。
-                                                if (imageViewerOpen) {
+                                                if (imageViewerOpen || refreshBlocked) {
                                                     scope.launch { swipeOffset.animateTo(0f, spring()) }
                                                     return@detectHorizontalDragGestures
                                                 }
@@ -404,29 +412,36 @@ class StudyScreen(
                                                 // 避免 target 用 (offset>0||velocity>0) 而评分用分离判定造成方向不一致。
                                                 val distanceDominant = abs(offset) / threshold >= abs(velocity) / SWIPE_VELOCITY_THRESHOLD
                                                 val goRight = if (distanceDominant) offset > 0 else velocity > 0
+                                                if (!goRight && !viewModel.canRateCard(currentCard.id)) {
+                                                    scope.launch { swipeOffset.animateTo(0f, spring()) }
+                                                    return@detectHorizontalDragGestures
+                                                }
                                                 isAnimatingOut = true
                                                 val target = if (goRight) screenWidth * 1.5f else -screenWidth * 1.5f
                                                 scope.launch {
-                                                    swipeOffset.animateTo(
-                                                        targetValue = target,
-                                                        animationSpec = tween(SWIPE_ANIM_DURATION_MS, easing = FastOutLinearInEasing)
-                                                    )
-                                                    swipeOffset.snapTo(0f)
-                                                    isAnimatingOut = false
-                                                    if (goRight) {
-                                                        if (viewModel.canGoBack) viewModel.goBack()
-                                                    } else {
-                                                        viewModel.rateCard(Rating.EASY)
+                                                    try {
+                                                        swipeOffset.animateTo(
+                                                            targetValue = target,
+                                                            animationSpec = tween(SWIPE_ANIM_DURATION_MS, easing = FastOutLinearInEasing)
+                                                        )
+                                                        swipeOffset.snapTo(0f)
+                                                        if (goRight) {
+                                                            if (viewModel.canGoBack) viewModel.goBack(currentCard.id)
+                                                        } else {
+                                                            viewModel.rateCard(Rating.EASY, currentCard.id)
+                                                        }
+                                                    } finally {
+                                                        isAnimatingOut = false
                                                     }
                                                 }
                                             },
                                             onDragCancel = {
-                                                scope.launch {
-                                                    swipeOffset.animateTo(0f, spring())
+                                                if (!isAnimatingOut) {
+                                                    scope.launch { swipeOffset.animateTo(0f, spring()) }
                                                 }
                                             },
                                             onHorizontalDrag = { change, dragAmount ->
-                                                if (isAnimatingOut || imageViewerOpen) return@detectHorizontalDragGestures
+                                                if (isAnimatingOut || refreshBlocked || imageViewerOpen) return@detectHorizontalDragGestures
                                                 change.consume()
                                                 val now = Clock.System.now().toEpochMilliseconds()
                                                 val dt = (now - lastDragTime).coerceAtLeast(1)
@@ -476,23 +491,25 @@ class StudyScreen(
                                                 if (settingsState.answerDisplayMode == AnswerDisplayMode.FLIP
                                                     && !currentCard.type.requiresChoice
                                                 ) {
-                                                    Modifier.pointerInput(currentCard.id, imageViewerOpen) {
+                                                    Modifier.pointerInput(currentCard.id, imageViewerOpen, refreshBlocked) {
                                                         detectTapGestures {
-                                                            if (!imageViewerOpen) viewModel.flipCard()
+                                                            if (!imageViewerOpen && !isAnimatingOut && !refreshBlocked) {
+                                                                viewModel.flipCard(currentCard.id)
+                                                            }
                                                         }
                                                     }
                                                 } else Modifier
                                             ),
                                         contentAlignment = if (vCenter) Alignment.Center else Alignment.TopStart
                                     ) {
-                                        val onConfirmChoice: (() -> Unit)? = remember(currentCard) {
-                                            if (currentCard.type.requiresChoice) {
-                                                { viewModel.flipCard() }
+                                        val onConfirmChoice: ((Boolean?) -> Unit)? =
+                                            if (currentCard.type.requiresChoice && !controlsLocked) {
+                                                { answer -> if (!isAnimatingOut && !refreshBlocked) viewModel.revealAnswer(currentCard.id, answer) }
                                             } else null
-                                        }
                                         CardContent(
                                             card = currentCard,
                                             isFlipped = isFlipped,
+                                            judgmentAnswer = judgmentAnswer,
                                             displayMode = settingsState.answerDisplayMode,
                                             horizontalCenter = hCenter,
                                             verticalCenter = vCenter,
@@ -509,7 +526,9 @@ class StudyScreen(
                             val leftAlpha = (-swipeOffset.value / threshold).coerceIn(0f, 1f)
                             val rightAlpha = (swipeOffset.value / threshold).coerceIn(0f, 1f)
 
-                            if (leftAlpha > 0.01f && !isAnimatingOut) {
+                            if (leftAlpha > 0.01f && !controlsLocked &&
+                                (currentCard.type != CardType.TRUE_FALSE || isFlipped)
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.CenterEnd)
@@ -537,7 +556,7 @@ class StudyScreen(
                                 }
                             }
 
-                            if (rightAlpha > 0.01f && !isAnimatingOut) {
+                            if (rightAlpha > 0.01f && !controlsLocked) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.CenterStart)
@@ -672,9 +691,9 @@ class StudyScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
-                                onClick = { viewModel.goBack() },
+                                onClick = { if (!isAnimatingOut && !refreshBlocked) viewModel.goBack(currentCard.id) },
                                 interactionSource = null,
-                                enabled = viewModel.canGoBack,
+                                enabled = viewModel.canGoBack && !controlsLocked,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -682,9 +701,17 @@ class StudyScreen(
                                 Text(strings.studyPreviousCard)
                             }
 
-                            if (!isFlipped && !currentCard.type.requiresChoice) {
+                            if (refreshState is StudyCardRefreshState.Failed) {
                                 Button(
-                                    onClick = { viewModel.flipCard() },
+                                    onClick = viewModel::retryRefresh,
+                                    modifier = Modifier.weight(2f),
+                                ) {
+                                    Text(strings.actionRetry)
+                                }
+                            } else if (!isFlipped && !currentCard.type.requiresChoice) {
+                                Button(
+                                    onClick = { if (!isAnimatingOut && !refreshBlocked) viewModel.flipCard(currentCard.id) },
+                                    enabled = !controlsLocked,
                                     interactionSource = null,
                                     modifier = Modifier.weight(2f),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -702,12 +729,19 @@ class StudyScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(8.dp))
+                            val rate: (Rating) -> Unit = { rating ->
+                                if (!isAnimatingOut && !refreshBlocked && viewModel.canRateCard(currentCard.id)) {
+                                    if (soundEnabled) playRatingSound(rating)
+                                    viewModel.rateCard(rating, currentCard.id)
+                                }
+                            }
                             LumeCardRatingBar(
-                                onAgain = { if (soundEnabled) playRatingSound(Rating.AGAIN); viewModel.rateCard(Rating.AGAIN) },
-                                onHard = { if (soundEnabled) playRatingSound(Rating.HARD); viewModel.rateCard(Rating.HARD) },
-                                onGood = { if (soundEnabled) playRatingSound(Rating.GOOD); viewModel.rateCard(Rating.GOOD) },
-                                onEasy = { if (soundEnabled) playRatingSound(Rating.EASY); viewModel.rateCard(Rating.EASY) },
+                                onAgain = { rate(Rating.AGAIN) },
+                                onHard = { rate(Rating.HARD) },
+                                onGood = { rate(Rating.GOOD) },
+                                onEasy = { rate(Rating.EASY) },
                                 strings = strings,
+                                enabled = !controlsLocked,
                             )
                         }
                     }

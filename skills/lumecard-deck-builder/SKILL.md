@@ -3,7 +3,7 @@ name: lumecard-deck-builder
 description: Convert PDF, DOCX, Markdown, TXT, HTML documents or supplied notes and outlines into LumeCard importable flashcard JSON or .lumecard media archives with knowledge bases, decks and cards. Use for LumeCard deck creation or conversion, not generic summaries, Anki exports or application code changes.
 license: MIT
 metadata:
-  version: "0.4.7"
+  version: "0.4.8"
 ---
 
 # LumeCard deck builder
@@ -43,6 +43,9 @@ the installed skill folder. Use absolute script paths when running from that wor
    the Agent's job; the helper does not summarize documents or use a model/API.
    For judgment cards use `TRUE_FALSE`, a JSON boolean `answer` and a short
    `explanation`. Attach relevant images through the regular card media fields.
+   Use judgment cards for LumeCard 0.29.0 or later. For WebDAV, check that all
+   participating devices meet that minimum. Replace `example.com` placeholders
+   in the sample plan with supplied images, or omit `media` when none are supplied.
 5. With Python available, run `python3 /path/to/skill/scripts/build_deck.py build plan.json output.json`
    from the task workspace, replacing `/path/to/skill` with the actual installed skill path
    (use `python` or `py -3` on Windows as available). The helper chooses card types/styles when not specified, generates

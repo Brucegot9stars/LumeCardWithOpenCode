@@ -266,6 +266,14 @@ class WarehouseScreen : Screen {
                                         ) {
                                             Column(modifier = Modifier.padding(start = 16.dp)) {
                                                 child.children.forEach { card ->
+                                                    val cardObj = card.data as? Card
+                                                    val openCardEditor: (() -> Unit)? = cardObj?.let {
+                                                        {
+                                                            navigator.push(
+                                                                CreateCardScreen(child.id, child.name, editCardId = it.id, onCardSaved = viewModel::loadData)
+                                                            )
+                                                        }
+                                                    }
                                                     TreeNodeItem(
                                                         node = card,
                                                         isSelected = card.id in selectedIds,
@@ -274,21 +282,22 @@ class WarehouseScreen : Screen {
                                                         onToggleSelect = { viewModel.toggleSelect(card.id) },
                                                         onAddDeck = null,
                                                         onEdit = {
-                                                            val cardObj = card.data as? Card
-                                                            editingNode = card
-                                                            dialogName = cardObj?.front ?: card.name
-                                                            dialogDesc = cardObj?.back ?: ""
-                                                            dialogTitle = cardObj?.title ?: ""
-                                                            showCreateDialog = true
+                                                            if (cardObj?.type == CardType.TRUE_FALSE && openCardEditor != null) {
+                                                                openCardEditor()
+                                                            } else {
+                                                                editingNode = card
+                                                                dialogName = cardObj?.front ?: card.name
+                                                                dialogDesc = cardObj?.back ?: ""
+                                                                dialogTitle = cardObj?.title ?: ""
+                                                                showCreateDialog = true
+                                                            }
                                                         },
                                                         onDelete = {
                                                             deleteTargetId = card.id
                                                             showDeleteConfirm = true
                                                         },
                                                         onAddCard = null,
-                                                        onEditCard = (card.data as? Card)?.let { cardObj ->
-                                                            { navigator.push(CreateCardScreen(child.id, child.name, editCardId = cardObj.id)) }
-                                                        },
+                                                        onEditCard = openCardEditor,
                                                         onDeleteCard = null,
                                                         spacing = spacing,
                                                         radius = radius,

@@ -27,4 +27,13 @@ class CardEditorValidationTest {
         assertFalse(hasRequiredCardContent(CardType.CLOZE, "", ""))
         assertFalse(hasRequiredCardContent(CardType.BASIC, front, ""))
     }
+
+    @Test
+    fun judgmentRequiresVisibleStatementAndReasonAndAnExactAnswer() {
+        val type = CardType.TRUE_FALSE
+        assertTrue(hasRequiredCardContent(type, "The front", "false", "Explanation 📌"))
+        assertFalse(hasRequiredCardContent(type, "\u200B", "false", "Explanation"))
+        assertFalse(hasRequiredCardContent(type, "The front", "False", "Explanation"))
+        assertFalse(hasRequiredCardContent(type, "The front", "false", "\uD834\uDD73"))
+    }
 }

@@ -27,9 +27,10 @@ class AiCardExplanationTest {
               {"front":"Null","back":"A","explanation":null},
               {"front":"Omitted","back":"B"},
               {"front":"Invalid optional field","back":"C","explanation":["why"]},
-              {"front":"A square has three sides.","back":"false","type":"TRUE_FALSE",
+              {"front":"A square has three sides.","back":"false","type":" true_false ",
                "explanation":"It has four sides.","mediaTarget":"back",
-               "media":[{"filePath":"https://example.com/square.png"}]}]}
+               "media":[{"filePath":"https://example.com/square.png"}]},
+              {"front":"A missing explanation.","back":"true","type":" TRUE_FALSE "}]}
         """.trimIndent()
         var payload = complete
         val http = HttpClient(MockEngine {
@@ -48,7 +49,7 @@ class AiCardExplanationTest {
             )
             val config = AiConfig("test", "Test", "test", "openai_chat", "https://example.test", "key", "model")
             val request = AiCardRequest(config, AiCardMode.SPECIFY_BOTH, knowledgeBaseId = "kb", deckId = "deck",
-                topic = "Test", referenceMaterials = "", cardCount = 5, systemPrompt = "Generate cards")
+                topic = "Test", referenceMaterials = "", cardCount = 6, systemPrompt = "Generate cards")
             for (content in listOf(complete, complete.dropLast(2))) {
                 payload = content
                 val logs = mutableListOf<LogEntry>()
@@ -63,7 +64,8 @@ class AiCardExplanationTest {
                 assertEquals("false", judgment.back)
                 assertEquals("back", judgment.metadata["mediaTarget"])
                 assertEquals("https://example.com/square.png", judgment.media.single().filePath)
-                assertEquals(content != complete, logs.any { it.type == LogEntryType.WARNING })
+                assertEquals(1, logs.count { it.type == LogEntryType.WARNING && it.title == "Invalid true/false cards" })
+                assertEquals(content != complete, logs.any { it.type == LogEntryType.WARNING && it.title == "Parse Warning" })
             }
         } finally {
             driver.close()

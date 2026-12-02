@@ -86,6 +86,7 @@ fun LumeCardRatingBar(
     strings: I18nStrings,
     modifier: Modifier = Modifier,
     showShortcuts: Boolean = true,
+    enabled: Boolean = true,
 ) {
     val colors = LumeCardTheme.semanticColors
     val spacing = LumeCardTheme.spacing
@@ -101,6 +102,7 @@ fun LumeCardRatingBar(
             accentColor = colors.ratingAgain,
             modifier = Modifier.weight(1f),
             onClick = onAgain,
+            enabled = enabled,
         )
         RatingChip(
             label = strings.studyRatingHard,
@@ -108,6 +110,7 @@ fun LumeCardRatingBar(
             accentColor = colors.ratingHard,
             modifier = Modifier.weight(1f),
             onClick = onHard,
+            enabled = enabled,
         )
         RatingChip(
             label = strings.studyRatingGood,
@@ -115,6 +118,7 @@ fun LumeCardRatingBar(
             accentColor = colors.ratingGood,
             modifier = Modifier.weight(1f),
             onClick = onGood,
+            enabled = enabled,
         )
         RatingChip(
             label = strings.studyRatingEasy,
@@ -122,6 +126,7 @@ fun LumeCardRatingBar(
             accentColor = colors.ratingEasy,
             modifier = Modifier.weight(1f),
             onClick = onEasy,
+            enabled = enabled,
         )
     }
 }
@@ -160,15 +165,17 @@ private fun RatingChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     shortcut: String? = null,
+    enabled: Boolean,
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surfaceVariant
+    val alpha = if (enabled) 1f else 0.38f
 
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = surfaceColor.copy(alpha = 0.7f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
         tonalElevation = 0.dp,
         onClick = onClick,
+        enabled = enabled,
     ) {
         Column(
             modifier = Modifier
@@ -186,13 +193,13 @@ private fun RatingChip(
                         text = shortcut,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = accentColor,
+                        color = accentColor.copy(alpha = accentColor.alpha * alpha),
                     )
                 }
                 Surface(
                     modifier = Modifier.size(6.dp),
                     shape = RoundedCornerShape(3.dp),
-                    color = accentColor,
+                    color = accentColor.copy(alpha = accentColor.alpha * alpha),
                 ) {}
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -201,7 +208,7 @@ private fun RatingChip(
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
             )
         }
     }

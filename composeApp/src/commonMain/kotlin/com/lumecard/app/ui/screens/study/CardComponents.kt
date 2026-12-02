@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,11 +34,15 @@ import com.lumecard.app.i18n.I18nManager
 import com.lumecard.app.font.FontRegistry
 import com.lumecard.app.i18n.I18nStrings
 import com.lumecard.app.platform.ImageRef
+import com.lumecard.app.platform.MEDIA_TARGET_KEY
+import com.lumecard.app.platform.MediaTarget
+import com.lumecard.app.platform.matchesFace
+import com.lumecard.app.platform.parseImageRefs
 import com.lumecard.app.ui.components.MarkdownText
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
-import com.lumecard.shared.model.hasVisibleCardExplanation
+import com.lumecard.shared.model.hasVisibleCardText
 import com.lumecard.app.ui.screens.settings.AnswerDisplayMode
 import org.koin.compose.koinInject
 
@@ -49,20 +56,33 @@ internal fun CardContent(
     verticalCenter: Boolean = false,
     fontSize: Int = 16,
     fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
-    onConfirmChoice: (() -> Unit)? = null,
+    onConfirmChoice: ((Boolean?) -> Unit)? = null,
     onImageViewerChanged: (Boolean) -> Unit = {},
     viewportHeightPx: Float = 0f,
+    judgmentAnswer: Boolean? = null,
 ) {
     val strings = koinInject<I18nManager>().strings
     // Viewer state lives here, outside key(card.id)/FlipCard, so it survives card flips and
     // recomposition. The Dialog is an independent layer and never enters the 3D/mirror subtree.
     var viewerTarget by remember(card.id) { mutableStateOf<Pair<ImageRef, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
     LaunchedEffect(viewerTarget) { onImageViewerChanged(viewerTarget != null) }
-    var selectedOptions by remember(card.id, card.type, card.back) { mutableStateOf(emptySet<Int>()) }
+    val imageRefs = remember(card.media, card.metadata[MEDIA_TARGET_KEY]) {
+        parseImageRefs(card)
+    }
+    val onOpenViewer: (ImageRef, androidx.compose.ui.graphics.ImageBitmap) -> Unit = { ref, bitmap ->
+        viewerTarget = ref to bitmap
+    }
+    val splitJudgment = displayMode == AnswerDisplayMode.SPLIT && card.type == CardType.TRUE_FALSE
+    val judgmentContent = remember(card) { card.judgmentContent() }
+    var selectedOptions by remember(card.id, card.type, card.back, judgmentContent) { mutableStateOf(emptySet<Int>()) }
+    fun selectedJudgment() =
+        if (card.type == CardType.TRUE_FALSE) selectedOptions.singleOrNull()?.let { it == 0 } else null
     val front: @Composable (Boolean) -> Unit = { readOnly ->
         CardFace(
             card, showBack = false,
-            onConfirmChoice = if (readOnly) null else onConfirmChoice,
+            onConfirmChoice = onConfirmChoice?.takeUnless { readOnly }?.let { confirm ->
+                { confirm(selectedJudgment()) }
+            },
             horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily,
             selectedOptions = selectedOptions,
             onToggleChoice = { index ->
@@ -72,6 +92,13 @@ internal fun CardContent(
                     else -> selectedOptions + index
                 }
             },
+            showJudgmentOptions = !readOnly || displayMode == AnswerDisplayMode.FLIP,
+        )
+    }
+    val back: @Composable (Boolean) -> Unit = { showQuestion ->
+        CardFace(
+            card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily,
+            showChoiceQuestion = showQuestion, judgmentAnswer = judgmentAnswer ?: selectedJudgment(),
         )
     }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -80,8 +107,8 @@ internal fun CardContent(
                 key(card.id) {
                     FlipCard(
                         isFlipped = isFlipped,
-                        front = { front(false) },
-                        back = { CardFace(card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily) }
+                        front = { front(isFlipped) },
+                        back = { back(true) }
                     )
                 }
             }
@@ -115,6 +142,15 @@ internal fun CardContent(
                     ) {
                         front(true)
                     }
+                } else {
+                    front(false)
+                }
+                if (splitJudgment) {
+                    // Keep front/both images in the same composition before and after reveal.
+                    val frontImages = remember(imageRefs) { imageRefs.filter { it.matchesFace(isFront = true) } }
+                    CardImageBlock(frontImages, strings, onOpenViewer)
+                }
+                if (isFlipped) {
                     Spacer(Modifier.height(16.dp))
                     val answerHeading = remember(card.id) { BringIntoViewRequester() }
                     var headingPlaced by remember(card.id) { mutableStateOf(false) }
@@ -151,21 +187,27 @@ internal fun CardContent(
                         shape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.2f)
                     ) {
-                        CardFace(card, showBack = true, horizontalCenter = horizontalCenter, fontSize = fontSize, fontFamily = fontFamily, showChoiceQuestion = false)
+                        back(false)
                     }
-                } else {
-                    front(false)
+                    if (splitJudgment) {
+                        val answerImages = remember(imageRefs) { imageRefs.filter { it.target == MediaTarget.BACK } }
+                        CardImageBlock(answerImages, strings, onOpenViewer)
+                    }
                 }
             }
         }
         // Images are rendered outside FlipCard: no mirroring, no 3D layer, no subtree rebuild.
-        CardImageBlock(
-            card = card,
-            isFlipped = isFlipped,
-            displayMode = displayMode,
-            strings = strings,
-            onOpenViewer = { ref, bitmap -> viewerTarget = ref to bitmap }
-        )
+        if (!splitJudgment) {
+            val visible = remember(imageRefs, displayMode, isFlipped) {
+                imageRefs.filter { ref ->
+                    when (displayMode) {
+                        AnswerDisplayMode.SPLIT -> isFlipped || ref.matchesFace(isFront = true)
+                        AnswerDisplayMode.FLIP -> ref.matchesFace(isFront = !isFlipped)
+                    }
+                }
+            }
+            CardImageBlock(visible, strings, onOpenViewer)
+        }
     }
     viewerTarget?.let { (ref, bitmap) ->
         ImageViewerDialog(
@@ -223,6 +265,8 @@ internal fun CardFace(
     selectedOptions: Set<Int> = emptySet(),
     onToggleChoice: (Int) -> Unit = {},
     showChoiceQuestion: Boolean = true,
+    showJudgmentOptions: Boolean = true,
+    judgmentAnswer: Boolean? = null,
 ) {
     val clozeRegex = remember { Regex("\\{\\{c\\d+::([^}]+)\\}\\}") }
     val clozeHintRegex = remember { Regex("\\{\\{c\\d+::([^}]+)::([^}]+)\\}\\}") }
@@ -281,25 +325,19 @@ internal fun CardFace(
                     Text(annotated, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth(), textAlign = textAlign, fontSize = fontSize.sp)
                 }
             }
-            CardType.MULTIPLE_CHOICE, CardType.TRUE_FALSE -> {
+            CardType.TRUE_FALSE -> {
+                JudgmentFace(
+                    card, showBack, showChoiceQuestion, showJudgmentOptions, judgmentAnswer,
+                    selectedOptions.singleOrNull(), onToggleChoice, onConfirmChoice, strings,
+                )
+            }
+            CardType.MULTIPLE_CHOICE -> {
                 val question = card.front
                 // 先 trim 再过滤空串，避免行尾空白/空白选项导致 index 与展示不一致。
                 val options = remember(card.back) { card.back.split("\n").map { it.trim() }.filter { it.isNotBlank() } }
-                val cleanOptions = if (card.type == CardType.TRUE_FALSE) {
-                    listOf(strings.trueFalseTrue, strings.trueFalseFalse)
-                } else {
-                    remember(options) { options.map { it.removePrefix("+").trim() } }
-                }
-                val correctIndices = if (card.type == CardType.TRUE_FALSE) {
-                    when (card.back.toBooleanStrictOrNull()) {
-                        true -> setOf(0)
-                        false -> setOf(1)
-                        null -> emptySet()
-                    }
-                } else {
-                    remember(options) {
-                        options.mapIndexedNotNull { i, opt -> if (opt.startsWith("+")) i else null }.toSet()
-                    }
+                val cleanOptions = remember(options) { options.map { it.removePrefix("+").trim() } }
+                val correctIndices = remember(options) {
+                    options.mapIndexedNotNull { i, opt -> if (opt.startsWith("+")) i else null }.toSet()
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f),
@@ -377,6 +415,72 @@ internal fun CardFace(
 }
 
 @Composable
+private fun JudgmentFace(
+    card: Card,
+    showBack: Boolean,
+    showQuestion: Boolean,
+    showOptions: Boolean,
+    submittedAnswer: Boolean?,
+    selected: Int?,
+    onSelect: (Int) -> Unit,
+    onConfirm: (() -> Unit)?,
+    strings: I18nStrings,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            if (showQuestion) Text(card.front, style = MaterialTheme.typography.titleMedium)
+            if (showBack) {
+                if (showQuestion) Spacer(Modifier.height(12.dp))
+                card.back.toBooleanStrictOrNull()?.let { correct ->
+                    Text(strings.studyCorrectAnswer, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (correct) strings.trueFalseTrue else strings.trueFalseFalse,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                submittedAnswer?.let { answer ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(strings.studyYourAnswer, style = MaterialTheme.typography.labelMedium)
+                    Text(if (answer) strings.trueFalseTrue else strings.trueFalseFalse)
+                }
+            } else if (showOptions) {
+                Column(Modifier.selectableGroup().padding(top = 8.dp)) {
+                    listOf(strings.trueFalseTrue, strings.trueFalseFalse).forEachIndexed { index, option ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                selected = index == selected,
+                                enabled = onConfirm != null,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(index) },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = index == selected, enabled = onConfirm != null, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(option)
+                        }
+                    }
+                }
+                if (onConfirm != null) {
+                    Button(
+                        onClick = onConfirm,
+                        enabled = selected != null,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+                    ) {
+                        Text(strings.studyShowAnswer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CardExplanation(
     explanation: String,
     type: CardType,
@@ -385,7 +489,7 @@ internal fun CardExplanation(
     fontSize: Int,
     fontFamily: FontFamily?,
 ) {
-    if (!remember(explanation) { hasVisibleCardExplanation(explanation) }) return
+    if (!remember(explanation) { hasVisibleCardText(explanation) }) return
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (horizontalCenter) Alignment.CenterHorizontally else Alignment.Start,
@@ -484,7 +588,7 @@ internal fun RichTextCardFace(html: String, horizontalCenter: Boolean = false, e
                 }
                 builder.toAnnotatedString()
             }
-            if (explanationLabel == null || remember(annotated.text) { hasVisibleCardExplanation(annotated.text) }) {
+            if (explanationLabel == null || remember(annotated.text) { hasVisibleCardText(annotated.text) }) {
                 if (explanationLabel != null) ExplanationHeading(explanationLabel)
                 BasicText(
                     text = annotated,

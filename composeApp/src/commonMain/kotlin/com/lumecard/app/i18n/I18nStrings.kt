@@ -76,6 +76,8 @@ interface I18nStrings {
     val modeSelectMode: String
 
     val studyShowAnswer: String
+    val studyCorrectAnswer: String
+    val studyYourAnswer: String
     val studyPreviousCard: String
     val studyRatingForgot: String
     val studyRatingHard: String

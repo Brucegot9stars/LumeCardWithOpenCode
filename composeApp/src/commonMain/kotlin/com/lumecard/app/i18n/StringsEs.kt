@@ -76,6 +76,8 @@ object EsStrings : I18nStrings {
     override val modeSelectMode = "Seleccionar modo de estudio"
 
     override val studyShowAnswer = "Mostrar respuesta"
+    override val studyCorrectAnswer = "Respuesta correcta"
+    override val studyYourAnswer = "Tu respuesta"
     override val studyPreviousCard = "Tarjeta anterior"
     override val studyRatingForgot = "Olvidé"
     override val studyRatingHard = "Difícil"

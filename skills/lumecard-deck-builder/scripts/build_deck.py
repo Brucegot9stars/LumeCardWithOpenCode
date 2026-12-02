@@ -207,6 +207,15 @@ def text(value, where):
     return value
 
 
+def has_visible_text(value):
+    return isinstance(value, str) and any(
+        not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc", "Cs")
+        and char != "\u034f" and not "\ufe00" <= char <= "\ufe0f"
+        and not "\U000e0100" <= char <= "\U000e01ef"
+        for char in value
+    )
+
+
 def objects(value, where):
     require(isinstance(value, list) and bool(value), where + ": expected non-empty array")
     require(all(isinstance(x, dict) for x in value), where + ": expected objects")
@@ -504,7 +513,7 @@ def card_content(card, where="card"):
                 else "REVERSED" if card.get("bidirectional") is True
                 else "MARKDOWN" if re.search(r"```|(?m:^#{1,6} |^[-*] |^\|)", front + "\n" + back)
                 else "BASIC")
-    require(kind in TYPES, where + ".type: unsupported type " + str(kind))
+    require(isinstance(kind, str) and kind in TYPES, where + ".type: unsupported type " + str(kind))
     if "answer" in card:
         require(kind == "TRUE_FALSE", where + ".answer requires TRUE_FALSE")
         require(type(card["answer"]) is bool, where + ".answer: expected boolean")
@@ -526,11 +535,10 @@ def card_content(card, where="card"):
         require(CLOZE.search(front) is not None, where + ": CLOZE requires {{c1::answer}} in front")
         back = back or "; ".join(m.group(1).split("::")[0] for m in CLOZE.finditer(front))
     if kind == "TRUE_FALSE":
+        require(has_visible_text(front), where + ".front: TRUE_FALSE requires a visible statement")
         require(back in ("true", "false"), where + '.back: expected "true" or "false"')
-        explanation = card.get("explanation")
-        require(isinstance(explanation, str) and any(
-            not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc") for char in explanation
-        ), where + ".explanation: TRUE_FALSE requires an explanation")
+        require(has_visible_text(card.get("explanation")),
+                where + ".explanation: TRUE_FALSE requires a visible explanation")
     text(back, where + ".back")
     if kind == "MULTIPLE_CHOICE":
         back = back.replace("\r\n", "\n").replace("\r", "\n")
@@ -635,7 +643,8 @@ def validate(data):
         where = "cards[%d]" % index
         fields(card, RECORD_FIELDS | {"deckId", "type", "front", "back", "explanation", "title", "tags", "media", "metadata", "lastReviewedAt", "nextReviewAt"}, where)
         require(card.get("deckId") in decks, "dangling deckId")
-        require(card.get("type") in TYPES, "unsupported card type")
+        kind = card.get("type")
+        require(isinstance(kind, str) and kind in TYPES, where + ".type: unsupported card type")
         # The app's CLOZE renderer derives both faces from `front` and never reads `back`; its own
         # demo CLOZE cards and ExportManager write `back=""`. Keep the key mandatory (omitting it
         # breaks the JSON model) but allow an empty value for CLOZE only.

@@ -99,7 +99,7 @@ class AiCardGenerator(
             }
 
             val usableCards = parsed.cards.filter { item ->
-                parseCardType(item.type) != CardType.TRUE_FALSE ||
+                !item.type.trim().equals(CardType.TRUE_FALSE.name, ignoreCase = true) ||
                     isValidTrueFalseCard(item.front, item.back, aiCardExplanation(item.explanation.orEmpty()))
             }
             val skipped = parsed.cards.size - usableCards.size
@@ -116,7 +116,8 @@ class AiCardGenerator(
             val (kbId, deckId) = resolveEntities(request, parsed)
             val cardIds = createCards(deckId, parsed.copy(cards = usableCards))
 
-            val cardTypes = usableCards.groupBy { it.type }.map { (t, c) -> "${c.size}x $t" }.joinToString(", ")
+            val cardTypes = usableCards.groupingBy { it.type.trim() }.eachCount()
+                .entries.joinToString(", ") { (type, count) -> "${count}x $type" }
             onLog?.invoke(LogEntry(now, LogEntryType.PARSE_RESULT, "Parse Result", "${cardIds.size} cards parsed ($cardTypes) → deck: ${parsed.deck_name}"))
 
             Result.success(
@@ -367,7 +368,7 @@ class AiCardGenerator(
 
     private fun parseCardType(type: String): CardType {
         return try {
-            val parsed = CardType.valueOf(type.uppercase())
+            val parsed = CardType.valueOf(type.trim().uppercase())
             if (parsed in allowedAiTypes) parsed else CardType.BASIC
         } catch (_: IllegalArgumentException) {
             CardType.BASIC

@@ -102,7 +102,9 @@ class WorkflowTests(unittest.TestCase):
                      "explanation": "A square is a quadrilateral."}
         self.assertEqual(builder.card_content(statement)[1:], ("true", "TRUE_FALSE"))
         for overrides in ({"answer": 1}, {"answer": "true"}, {"back": "false"},
-                          {"explanation": ""}, {"explanation": "\u200b"}, {"options": []}):
+                          {"front": "\u200b"}, {"explanation": ""}, {"explanation": "\u200b"},
+                          {"explanation": "\U0001D173\U000E0001"},
+                          {"explanation": "\u034f\ufe0f\U000e0100"}, {"options": []}, {"type": []}):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 builder.card_content(dict(statement, **overrides))
 
@@ -1607,7 +1609,7 @@ class StructureTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             cases = builder.load(Path(tmp) / "manifest.json")["cases"]
-            self.assertEqual(len(cases), 14)
+            self.assertEqual(len(cases), 16)
             self.assertEqual(sum(case["accepted"] for case in cases), 5)
             for case in cases:
                 data = builder.load(Path(tmp) / case["file"])

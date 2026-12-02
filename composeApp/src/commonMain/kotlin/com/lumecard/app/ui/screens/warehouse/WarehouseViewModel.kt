@@ -203,6 +203,7 @@ class WarehouseViewModel(
 
     suspend fun updateCard(id: String, front: String, back: String, title: String = "") {
         val card = cardRepository.getById(id) ?: return
+        if (card.type == CardType.TRUE_FALSE && !isValidTrueFalseCard(front, back, card.explanation)) return
         cardRepository.update(card.copy(front = front, back = back, title = title, updatedAt = Clock.System.now()))
         loadData()
     }

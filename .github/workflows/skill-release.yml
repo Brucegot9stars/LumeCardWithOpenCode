@@ -9,13 +9,21 @@ on:
     paths:
       - 'skills/lumecard-deck-builder/**'
       - '.github/workflows/skill-release.yml'
+      - 'composeApp/src/commonMain/kotlin/com/lumecard/app/data/ExportArchiveService.kt'
+      - 'composeApp/src/commonMain/kotlin/com/lumecard/app/data/LumecardArchive.kt'
+      - 'composeApp/src/commonTest/kotlin/com/lumecard/app/data/ExportArchiveServiceTest.kt'
       - 'shared/src/commonMain/kotlin/com/lumecard/shared/data/ExportManager.kt'
+      - 'shared/src/commonMain/kotlin/com/lumecard/shared/model/Models.kt'
       - 'shared/src/desktopTest/kotlin/com/lumecard/shared/data/SkillImportContractTest.kt'
   pull_request:
     paths:
       - 'skills/lumecard-deck-builder/**'
       - '.github/workflows/skill-release.yml'
+      - 'composeApp/src/commonMain/kotlin/com/lumecard/app/data/ExportArchiveService.kt'
+      - 'composeApp/src/commonMain/kotlin/com/lumecard/app/data/LumecardArchive.kt'
+      - 'composeApp/src/commonTest/kotlin/com/lumecard/app/data/ExportArchiveServiceTest.kt'
       - 'shared/src/commonMain/kotlin/com/lumecard/shared/data/ExportManager.kt'
+      - 'shared/src/commonMain/kotlin/com/lumecard/shared/model/Models.kt'
       - 'shared/src/desktopTest/kotlin/com/lumecard/shared/data/SkillImportContractTest.kt'
 
 permissions:
@@ -101,7 +109,10 @@ jobs:
       - name: Verify with the application importer
         env:
           LUMECARD_SKILL_CONTRACT_DIR: ${{ runner.temp }}/skill-contract
-        run: bash gradlew :shared:desktopTest --tests '*SkillImportContractTest' --no-daemon --console=plain
+        run: >-
+          bash gradlew --no-daemon --console=plain
+          :shared:desktopTest --tests '*SkillImportContractTest'
+          :composeApp:desktopTest --tests '*ExportArchiveServiceTest.skillJudgmentArchiveImportsLocalAnswerImage*'
 
   build:
     needs: [prepare, test, app-contract]

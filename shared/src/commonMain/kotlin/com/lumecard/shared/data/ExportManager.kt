@@ -7,7 +7,7 @@ import com.lumecard.shared.model.Deck
 import com.lumecard.shared.model.KnowledgeBase
 import com.lumecard.shared.model.LearningPlan
 import com.lumecard.shared.model.ReviewLog
-import com.lumecard.shared.model.isValidTrueFalseCard
+import com.lumecard.shared.model.invalidTrueFalseCardField
 import kotlin.time.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -276,8 +276,8 @@ class ExportManager {
 
     fun encodeBackup(export: DataExport): String = json.encodeToString(DataExport.serializer(), export)
 
-    /** Destructive restore must never interpret a share/delta as a complete backup. */
-    fun importBackup(jsonString: String): DataExport? = importData(jsonString)?.takeIf {
+    /** Parse the backup envelope. BackupRestoreService validates records before restoring them. */
+    fun importBackup(jsonString: String): DataExport? = parseDataExport(jsonString)?.takeIf {
         it.exportType == "backup" && it.backupFormatVersion in 1..2 &&
             (it.backupFormatVersion == 1 || it.algorithmStates != null)
     }
@@ -303,7 +303,7 @@ class ExportManager {
     fun importShareData(jsonString: String): ShareExport? {
         return try {
             json.decodeFromString(ShareExport.serializer(), jsonString)
-                .takeIf { it.cards.all(ExportCard::hasValidTrueFalseContent) }
+                .takeIf { it.cards.none { card -> card.trueFalseContentError() != null } }
         } catch (_: Exception) {
             null
         }
@@ -330,11 +330,13 @@ class ExportManager {
     }
 
     /** Content imports accept share files, but preserve their type for restore safety. */
-    fun importData(jsonString: String): DataExport? {
+    fun importData(jsonString: String): DataExport? =
+        parseDataExport(jsonString)?.takeIf { it.cards.none { card -> card.trueFalseContentError() != null } }
+
+    private fun parseDataExport(jsonString: String): DataExport? {
         return try {
             val export = json.decodeFromString(DataExport.serializer(), jsonString)
             if (export.exportType !in setOf("backup", "share") || export.backupFormatVersion !in 1..2) return null
-            if (!export.cards.all(ExportCard::hasValidTrueFalseContent)) return null
             when (export.schemaVersion) {
                 1 -> migrateV1DataToV2(export)
                 AppVersion.SCHEMA_VERSION -> export
@@ -354,7 +356,7 @@ class ExportManager {
     fun importLegacy(jsonString: String): Pair<DataExport?, ConfigExport?> {
         return try {
             val export = json.decodeFromString(DataExport.serializer(), jsonString)
-            if (!export.cards.all(ExportCard::hasValidTrueFalseContent)) return Pair(null, null)
+            if (export.cards.any { it.trueFalseContentError() != null }) return Pair(null, null)
             val data = export.copy(schemaVersion = AppVersion.SCHEMA_VERSION)
             val config = ConfigExport(
                 exportDate = data.exportDate,
@@ -410,5 +412,5 @@ class ExportManager {
     }
 }
 
-internal fun ExportCard.hasValidTrueFalseContent(): Boolean =
-    type != CardType.TRUE_FALSE.name || isValidTrueFalseCard(front, back, explanation)
+internal fun ExportCard.trueFalseContentError(): String? =
+    if (type == CardType.TRUE_FALSE.name) invalidTrueFalseCardField(front, back, explanation) else null

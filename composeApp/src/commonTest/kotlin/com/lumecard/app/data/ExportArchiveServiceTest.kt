@@ -4,6 +4,7 @@ import com.lumecard.app.platform.getMediaBasePath
 import com.lumecard.app.platform.platformDeleteFile
 import com.lumecard.app.platform.platformReadFileBytes
 import com.lumecard.app.platform.readZipArchiveEntries
+import com.lumecard.shared.data.ExportManager
 import com.lumecard.shared.model.Card
 import com.lumecard.shared.model.CardType
 import com.lumecard.shared.model.Media
@@ -25,6 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 
 /**
  * End-to-end archive round trip against the real filesystem.
@@ -119,6 +121,44 @@ class ExportArchiveServiceTest {
         assertEquals(0, mediaOutcome.failed)
         assertTrue(mediaOutcome.renamed.isEmpty())
         assertContentEqualsSafe(bytes, File(getMediaBasePath(), "a1b2c3.png").readBytes())
+    }
+
+    @Test
+    fun skillJudgmentArchiveImportsLocalAnswerImage() = runBlocking {
+        val fixtureDirectory = System.getenv("LUMECARD_SKILL_CONTRACT_DIR")
+        assumeTrue("Set LUMECARD_SKILL_CONTRACT_DIR to include the generated Skill archive", fixtureDirectory != null)
+        val fixtures = File(requireNotNull(fixtureDirectory))
+        val archive = File(fixtures, "judgment_local.lumecard").absolutePath
+        val manifest = assertNotNull(LumecardArchive.readManifest(archive))
+        val export = assertNotNull(ExportManager().importData(manifest))
+        val card = export.cards.single()
+        assertEquals(CardType.TRUE_FALSE.name, card.type)
+        assertEquals("A rectangle can have three sides.", card.front)
+        assertEquals("false", card.back)
+        assertEquals("A rectangle has four sides.", card.explanation)
+        assertEquals("back", card.metadata["mediaTarget"])
+
+        val media = card.media.single()
+        val referenced = LumecardArchive.referencedLocalMediaFrom(
+            export.cards.flatMap { record -> record.media.map { it.filePath to it.type.name } },
+        )
+        assertEquals(listOf(media.filePath), referenced)
+        val existingBytes = byteArrayOf(1, 2, 3)
+        val existing = writeMediaFile(media.filePath, existingBytes)
+        val entries = assertNotNull(LumecardArchive.listEntries(archive))
+        val outcome = importArchiveMedia(archive, entries, referenced)
+
+        assertEquals(1, outcome.written)
+        assertEquals(0, outcome.missing)
+        assertEquals(0, outcome.failed)
+        val resolvedPath = assertNotNull(resolveRenamedPath(outcome.renamed, media.filePath))
+        assertNotEquals(media.filePath, resolvedPath)
+        assertEquals(listOf(resolvedPath), outcome.newlyWrittenPaths)
+        assertContentEqualsSafe(existingBytes, existing.readBytes())
+        assertContentEqualsSafe(
+            File(fixtures, "judgment_local.png").readBytes(),
+            File(getMediaBasePath(), resolvedPath).readBytes(),
+        )
     }
 
     @Test

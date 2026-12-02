@@ -97,7 +97,10 @@ kotlin {
             }
         }
         val desktopTest by getting {
-            dependencies { runtimeOnly(compose.desktop.currentOs) }
+            dependencies {
+                implementation(Dependencies.sqlDelightJvm)
+                runtimeOnly(compose.desktop.currentOs)
+            }
         }
     }
 }

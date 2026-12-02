@@ -76,6 +76,8 @@ object ZhCnStrings : I18nStrings {
     override val modeSelectMode = "选择学习模式"
 
     override val studyShowAnswer = "显示答案"
+    override val studyCorrectAnswer = "正确答案"
+    override val studyYourAnswer = "你的答案"
     override val studyPreviousCard = "上一张"
     override val studyRatingForgot = "忘记"
     override val studyRatingHard = "困难"

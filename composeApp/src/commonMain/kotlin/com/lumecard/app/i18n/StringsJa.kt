@@ -76,6 +76,8 @@ object JaStrings : I18nStrings {
     override val modeSelectMode = "学習モードを選択"
 
     override val studyShowAnswer = "答えを表示"
+    override val studyCorrectAnswer = "正解"
+    override val studyYourAnswer = "あなたの回答"
     override val studyPreviousCard = "前のカード"
     override val studyRatingForgot = "忘れた"
     override val studyRatingHard = "難しい"

@@ -1,5 +1,6 @@
 """Generate builder/validator fixtures consumed by the application's desktop tests."""
 import argparse
+import base64
 import copy
 from pathlib import Path
 import sys
@@ -8,6 +9,30 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.dont_write_bytecode = True
 import build_deck as builder
+
+
+def write_judgment_archive(output):
+    image = output / "judgment_local.png"
+    # A real 1×1 RGB PNG. Keep the original bytes for the application's extraction assertion.
+    with image.open("xb") as stream:
+        stream.write(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwnnkGAAKbAZnxMlgqAAAAAElFTkSuQmCC"
+        ))
+    card = {
+        "type": "TRUE_FALSE",
+        "front": "A rectangle can have three sides.",
+        "answer": False,
+        "explanation": "A rectangle has four sides.",
+        "media": [{"id": "rectangle_image", "type": "IMAGE", "sourcePath": str(image)}],
+        "mediaTarget": "back",
+    }
+    plan = {"knowledgeBases": [{"name": "Geometry", "decks": [
+        {"name": "Shapes", "cards": [card]},
+    ]}]}
+    sources = {}
+    data = builder.build(plan, sources)
+    archive = builder.write_archive(output / "judgment_local.lumecard", data, sources)
+    builder.inspect_archive(archive)
 
 
 def write_fixtures(output):
@@ -60,7 +85,9 @@ def write_fixtures(output):
     cases.append(("explanation_choice", explained, True))
 
     for name, field, value in (("judgment_invalid_answer", "back", "yes"),
-                               ("judgment_missing_reason", "explanation", None)):
+                               ("judgment_missing_reason", "explanation", None),
+                               ("judgment_invisible_statement", "front", "\u200b"),
+                               ("judgment_invisible_reason", "explanation", "\U0001D173\U000E0001")):
         data = copy.deepcopy(valid)
         judgment = next(c for c in data["cards"] if c["type"] == "TRUE_FALSE")
         if value is None:
@@ -96,6 +123,7 @@ def write_fixtures(output):
         builder.write_new(output / filename, data)
         manifest.append({"file": filename, "accepted": accepted})
     builder.write_new(output / "manifest.json", {"cases": manifest})
+    write_judgment_archive(output)
 
 
 if __name__ == "__main__":

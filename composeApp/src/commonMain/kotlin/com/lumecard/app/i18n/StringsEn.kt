@@ -76,6 +76,8 @@ object EnStrings : I18nStrings {
     override val modeSelectMode = "Select Study Mode"
 
     override val studyShowAnswer = "Show Answer"
+    override val studyCorrectAnswer = "Correct answer"
+    override val studyYourAnswer = "Your answer"
     override val studyPreviousCard = "Previous Card"
     override val studyRatingForgot = "Forgot"
     override val studyRatingHard = "Hard"

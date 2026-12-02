@@ -2,8 +2,9 @@
 
 将文档、笔记、教材、文章或大纲转换为 LumeCard 可导入的闪卡 JSON 或带图 `.lumecard` 归档包。
 知识库 → 牌组 → 卡牌通过 ID 关联；自动选择卡型、居中、字号和内置字体。
-版本 0.4.7。核心定义只有标准 `SKILL.md`，没有平台专用工具依赖。
-判断题使用 `TRUE_FALSE`，计划填写布尔值 `answer` 和必填的 `explanation`，可直接附本地或 HTTPS 图片。导入判断题需要支持该卡型的应用版本。
+版本 0.4.8。核心定义只有标准 `SKILL.md`，没有平台专用工具依赖。
+判断题使用 `TRUE_FALSE`，计划填写布尔值 `answer` 和必填的 `explanation`，可直接附本地或 HTTPS 图片。
+判断题需要 LumeCard 0.29.0 或更新版本。通过 WebDAV 同步判断题前，请先升级所有参与同步的设备。
 0.4.1 起支持卡片图片（`media`/`mediaTarget`）：成品 JSON 可引用本地 media 相对路径或 https 图床链接；
 App 自身也能显示 `file://`/`content://` 本地 URI，但本 Skill 的校验器拒绝它们——这类 URI 无法随归档搬运。
 逐图可设 `alignment`（靠左/居中/靠右）与 `compress`（导入时是否降采样）。
@@ -119,6 +120,8 @@ PDF 命令需要已安装的可选 pypdf。提取结果包含覆盖范围与警�
 Windows 可将 `python3` 换成 `py -3`。成品示例为 `examples/import.json`，在应用的
 **内容导入**入口使用；不要用完整备份恢复。重复生成会创建新 ID，再次导入可能产生重复卡。
 保留原成品可保持 ID。字号/字体对 Markdown、选择题等专用渲染器的作用有限，详见格式参考。
+`examples/plan.json` 和 `examples/import.json` 中的 `example.com` 图片地址仅用于演示格式。
+要验证图片显示，可在计划中填入可访问的 HTTPS 图片地址，或把本地图随 `.lumecard` 一起打包。
 
 ## 目录与验证
 
@@ -136,7 +139,7 @@ lumecard-deck-builder/
 
 ```sh
 python3 -m unittest discover -s tests -v
-python3 scripts/package.py /path/to/lumecard-deck-builder-0.4.7.zip
+python3 scripts/package.py /path/to/lumecard-deck-builder-0.4.8.zip
 ```
 
 打包拒绝覆盖。安装器和打包器共用 `scripts/distribution.py` 中逐文件列出的发布清单，
