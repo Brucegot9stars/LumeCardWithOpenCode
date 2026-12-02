@@ -9,16 +9,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -435,19 +440,7 @@ private fun JudgmentFace(
             if (showQuestion) Text(card.front, style = MaterialTheme.typography.titleMedium)
             if (showBack) {
                 if (showQuestion) Spacer(Modifier.height(12.dp))
-                card.back.toBooleanStrictOrNull()?.let { correct ->
-                    Text(strings.studyCorrectAnswer, style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        if (correct) strings.trueFalseTrue else strings.trueFalseFalse,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                submittedAnswer?.let { answer ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(strings.studyYourAnswer, style = MaterialTheme.typography.labelMedium)
-                    Text(if (answer) strings.trueFalseTrue else strings.trueFalseFalse)
-                }
+                JudgmentResult(card.back.toBooleanStrictOrNull(), submittedAnswer, strings)
             } else if (showOptions) {
                 Column(Modifier.selectableGroup().padding(top = 8.dp)) {
                     listOf(strings.trueFalseTrue, strings.trueFalseFalse).forEachIndexed { index, option ->
@@ -474,6 +467,57 @@ private fun JudgmentFace(
                     ) {
                         Text(strings.studyShowAnswer)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JudgmentResult(correctAnswer: Boolean?, submittedAnswer: Boolean?, strings: I18nStrings) {
+    val colors = MaterialTheme.colorScheme
+    val darkSurface = colors.surface.luminance() < 0.5f
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (option in listOf(true, false)) {
+            val correct = option == correctAnswer
+            val selectedWrong = correctAnswer != null && !correct && option == submittedAnswer
+            val foreground = when {
+                correct -> if (darkSurface) Color(0xFFA5D6A7) else Color(0xFF1B5E20)
+                selectedWrong -> if (darkSurface) Color(0xFFFFB4AB) else Color(0xFFB3261E)
+                else -> colors.onSurfaceVariant
+            }
+            val background = when {
+                correct -> if (darkSurface) Color(0xFF15351B) else Color(0xFFE8F5E9)
+                selectedWrong -> if (darkSurface) Color(0xFF491311) else Color(0xFFFCE8E6)
+                else -> colors.surfaceVariant
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    if (correct || selectedWrong) {
+                        Icon(
+                            imageVector = if (correct) Icons.Default.Check else Icons.Default.Close,
+                            contentDescription = if (correct) strings.studyCorrectAnswer else strings.studyYourAnswer,
+                            tint = foreground,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = background,
+                    contentColor = foreground,
+                ) {
+                    Text(
+                        text = if (option) strings.trueFalseTrue else strings.trueFalseFalse,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (correct || selectedWrong) FontWeight.Bold else FontWeight.Normal,
+                    )
                 }
             }
         }

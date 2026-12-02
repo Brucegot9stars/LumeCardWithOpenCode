@@ -174,10 +174,14 @@ class SplitChoiceRenderTest {
             assertEquals(true, submitted.value)
             assertTrue(withText(confirm).isEmpty())
             assertTrue(withText(card.explanation).single().boundsInRoot.height > 0f)
-            assertTrue(withText(strings.strings.studyCorrectAnswer).single().boundsInRoot.height > 0f)
-            assertTrue(withText(strings.strings.studyYourAnswer).single().boundsInRoot.height > 0f)
             val revealedCorrectAnswer = withText(no).single()
+            val revealedWrongAnswer = withText(yes).single()
+            assertEquals(listOf(strings.strings.studyCorrectAnswer),
+                revealedCorrectAnswer.config.getOrNull(SemanticsProperties.ContentDescription))
+            assertEquals(listOf(strings.strings.studyYourAnswer),
+                revealedWrongAnswer.config.getOrNull(SemanticsProperties.ContentDescription))
             assertFalse(SemanticsActions.OnClick in revealedCorrectAnswer.config)
+            assertFalse(SemanticsActions.OnClick in revealedWrongAnswer.config)
             assertTrue(revealedCorrectAnswer.boundsInRoot.height > 0f)
             repeat(100) {
                 if (decodedImage() == null) {
@@ -187,6 +191,15 @@ class SplitChoiceRenderTest {
             }
             val answerImage = assertNotNull(decodedImage(), "Answer image was not rendered: ${nodes().map { it.config }}")
             assertTrue(answerImage.boundsInRoot.top >= withText(card.explanation).single().boundsInRoot.bottom)
+
+            revealed.value = false
+            render()
+            click(no)
+            click(confirm)
+            assertEquals(false, submitted.value)
+            assertEquals(listOf(strings.strings.studyCorrectAnswer),
+                withText(no).single().config.getOrNull(SemanticsProperties.ContentDescription))
+            assertEquals(null, withText(yes).single().config.getOrNull(SemanticsProperties.ContentDescription))
         } finally {
             scene.close()
             koin.close()
